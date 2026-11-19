@@ -200,12 +200,18 @@ public class ProduitsController : ControllerBase
 
             var principal = produit.CodesBarres.FirstOrDefault(cb => cb.EstPrincipal) ?? produit.CodesBarres.FirstOrDefault();
             if (principal != null) principal.Code = code;
-            else produit.CodesBarres.Add(new CodeBarresProduit { Code = code, EstPrincipal = true });
+            // Ajout explicite (Added) : voir CodesInternesController — un ajout à la collection d'un article
+            // déjà en base serait pris pour une modification et refusé par la protection multi-tenant.
+            else _context.CodesBarres.Add(new CodeBarresProduit { ProduitId = produit.Id, Code = code, EstPrincipal = true });
         }
 
         if (type == TypeProduit.Livre)
         {
-            produit.Livre ??= new ProduitLivre { ProduitId = produit.Id };
+            if (produit.Livre is null)
+            {
+                produit.Livre = new ProduitLivre { ProduitId = produit.Id };
+                _context.ProduitsLivres.Add(produit.Livre);   // même raison : la clé (ProduitId) est déjà remplie
+            }
             if (!string.IsNullOrWhiteSpace(dto.Isbn)) produit.Livre.Isbn = Gs1.NormaliserIsbn(dto.Isbn);
             produit.Livre.Auteur = dto.Auteur ?? produit.Livre.Auteur;
             produit.Livre.EditeurId = dto.EditeurId;

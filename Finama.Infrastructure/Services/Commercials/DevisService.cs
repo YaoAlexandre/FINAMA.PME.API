@@ -152,6 +152,9 @@ public class DevisService : IDevisService
         _db.LignesDevis.RemoveRange(devis.Lignes);
         devis.Lignes.Clear();
         Appliquer(devis, request);
+        // Nouvelles lignes d'un devis déjà en base : ajout explicite (Added). Leur Id est déjà rempli (BaseEntity),
+        // EF les prendrait sinon pour des lignes existantes à modifier (UPDATE sans effet → conflit).
+        _db.LignesDevis.AddRange(devis.Lignes);
 
         await _db.SaveChangesAsync();
         return await ObtenirAsync(id, ctx);

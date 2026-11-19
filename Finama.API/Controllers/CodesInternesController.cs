@@ -60,7 +60,10 @@ public class CodesInternesController : ControllerBase
             var corps = $"{Prefixe}{compteur:D10}";
             var code = corps + Cle(corps);
 
-            p.CodesBarres.Add(new CodeBarresProduit { ProduitId = p.Id, Code = code, EstPrincipal = true });
+            // Ajout explicite par le DbSet : l'Id est déjà rempli (BaseEntity), un simple ajout à p.CodesBarres
+            // ferait croire à EF que le code existe déjà (état Modified au lieu d'Added), et la protection
+            // multi-tenant refuserait l'écriture (« donnée d'une autre entreprise »).
+            _db.CodesBarres.Add(new CodeBarresProduit { ProduitId = p.Id, Code = code, EstPrincipal = true });
             generes.Add(new { produitId = p.Id, libelle = p.Libelle, code });
         }
 
