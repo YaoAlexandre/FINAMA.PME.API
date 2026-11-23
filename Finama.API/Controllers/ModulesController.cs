@@ -52,7 +52,8 @@ public class ModulesController : ControllerBase
 
     [HttpPut("api/superadmin/tenants/{tenantId:guid}/modules")]
     [Authorize(Roles = "SuperAdmin")]
-    public async Task<IActionResult> Modifier(Guid tenantId, [FromBody] ModifierModulesRequest request, CancellationToken ct)
+    public async Task<IActionResult> Modifier(Guid tenantId, [FromBody] ModifierModulesRequest request,
+        [FromServices] Finama.Infrastructure.Services.IJournalAdminService journal, CancellationToken ct)
     {
         var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
         if (tenant is null) return NotFound(new { message = "Entreprise introuvable." });
@@ -63,6 +64,7 @@ public class ModulesController : ControllerBase
 
         tenant.Modules = modules;
         await _db.SaveChangesAsync(ct);
+        await journal.NoterAsync("Modules modifiés", tenant.Nom, tenant.Id, modules.ToString());
         _cache.Remove(ModulesMiddleware.CleCache(tenantId));   // effet immédiat sur l'API
 
         return Ok(new { message = $"Modules de « {tenant.Nom} » mis à jour.", modules = (int)modules });

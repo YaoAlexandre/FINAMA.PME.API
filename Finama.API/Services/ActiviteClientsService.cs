@@ -31,9 +31,11 @@ public class ActiviteClientsService : IActiviteClientsService
     private readonly CommerceDbContext _commerce;
     private readonly IEmailService _email;
     private readonly IConfiguration _config;
+    private readonly IJournalAdminService _journal;
 
-    public ActiviteClientsService(AppDbContext db, CommerceDbContext commerce, IEmailService email, IConfiguration config)
+    public ActiviteClientsService(AppDbContext db, CommerceDbContext commerce, IEmailService email, IConfiguration config, IJournalAdminService journal)
     {
+        _journal = journal;
         _db = db;
         _commerce = commerce;
         _email = email;
@@ -155,6 +157,7 @@ public class ActiviteClientsService : IActiviteClientsService
             DateEnvoi = DateTime.UtcNow
         });
         await _db.SaveChangesAsync(ct);
+        await _journal.NoterAsync("Client inactif relancé", tenant.Nom, tenant.Id, $"{envoye} e-mail(s) envoyé(s)");
     }
 
     public async Task<TableauDeBordSaasDto> ObtenirTableauDeBordAsync(CancellationToken ct = default)

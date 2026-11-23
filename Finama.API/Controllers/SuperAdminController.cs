@@ -15,9 +15,11 @@ public class SuperAdminController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ISuperAdminService _superAdminService;
+    private readonly IJournalAdminService _journal;
 
-    public SuperAdminController(AppDbContext db, ISuperAdminService superAdminService)
+    public SuperAdminController(AppDbContext db, ISuperAdminService superAdminService, IJournalAdminService journal)
     {
+        _journal = journal;
         _db = db;
         _superAdminService = superAdminService;
     }
@@ -186,12 +188,18 @@ public class SuperAdminController : ControllerBase
     }
 
     [HttpPost("demandes-acces/{id:guid}/refuser")]
-    public async Task<IActionResult> RefuserDemande(Guid id)
+    public async Task<IActionResult> RefuserDemande(Guid id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RefuserDemandeRequest? request = null)
     {
         try
         {
-            await _superAdminService.RefuserDemandeAccesAsync(id);
-            return Ok(new { Message = "Demande d'accès refusée." });
+            var envoyer = request?.EnvoyerEmail ?? false;
+            var mailParti = await _superAdminService.RefuserDemandeAccesAsync(id, request?.Motif, envoyer);
+            return Ok(new
+            {
+                Message = !envoyer ? "Demande d'accès refusée."
+                    : mailParti ? "Demande refusée et e-mail envoyé au prospect."
+                    : "Demande refusée, mais l'e-mail au prospect n'a pas pu partir."
+            });
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
@@ -214,4 +222,42 @@ public class SuperAdminController : ControllerBase
         var nb = await _superAdminService.InitialiserPlanComptableTousTenantsAsync();
         return Ok(new { message = $"{nb} entreprise(s) complétée(s)." });
     }
+
+    // ===== Suppression d'une entreprise (essai, doublon, test) =====
+
+    [HttpDelete("tenants/{tenantId:guid}")]
+    public async Task<IActionResult> SupprimerTenant(Guid tenantId, [FromBody] SupprimerTenantRequest request)
+    {
+        try
+        {
+            await _superAdminService.SupprimerTenantAsync(tenantId, request.ConfirmationNom);
+            return Ok(new { message = "Entreprise supprimée. Ses utilisateurs ne peuvent plus se connecter." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    // ===== Message à tous les clients =====
+
+    [HttpGet("messages/destinataires")]
+    public async Task<IActionResult> CompterDestinataires([FromQuery] string cible = "tous")
+    {
+        try { return Ok(await _superAdminService.CompterDestinatairesAsync(cible)); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPost("messages")]
+    public async Task<IActionResult> EnvoyerMessageClients([FromBody] MessageClientsRequest request)
+    {
+        try { return Ok(await _superAdminService.EnvoyerMessageClientsAsync(request)); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    // ===== Journal des actions =====
+
+    /// <summary>Actions SuperAdmin, les plus récentes d'abord. du / au en UTC (au exclu).</summary>
+    [HttpGet("journal")]
+    public async Task<IActionResult> ObtenirJournal([FromQuery] DateTime? du, [FromQuery] DateTime? au,
+        [FromQuery] Guid? tenantId, [FromQuery] string? recherche)
+        => Ok(await _journal.ObtenirAsync(du, au, tenantId, recherche));
 }

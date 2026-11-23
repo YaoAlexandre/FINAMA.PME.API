@@ -85,6 +85,7 @@ builder.Services.AddScoped<IClotureService, ClotureService>();
 builder.Services.AddTransient<IEmailService, EmailService>();
 builder.Services.AddScoped<IDevisService, DevisService>();
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IJournalAdminService, JournalAdminService>();
 builder.Services.AddScoped<ISuperAdminService, SuperAdminService>();
 builder.Services.AddScoped<IDevisPdfService, DevisPdfService>();
 builder.Services.Configure<PushOptions>(builder.Configuration.GetSection("Push"));

@@ -18,7 +18,7 @@ public class SuperAdminEntrepriseController : ControllerBase
     public record RenommerRequest(string Nom);
 
     [HttpPut("{id:guid}/nom")]
-    public async Task<IActionResult> Renommer(Guid id, [FromBody] RenommerRequest r)
+    public async Task<IActionResult> Renommer(Guid id, [FromBody] RenommerRequest r, [FromServices] Finama.Infrastructure.Services.IJournalAdminService journal)
     {
         string nom;
         try { nom = ValidationContact.Nom(r.Nom, "Nom de l'entreprise"); }
@@ -33,6 +33,7 @@ public class SuperAdminEntrepriseController : ControllerBase
         var ancien = tenant.Nom;
         tenant.Nom = nom;
         await _db.SaveChangesAsync();
+        await journal.NoterAsync("Entreprise renommée", nom, tenant.Id, $"Ancien nom : {ancien}");
         return Ok(new { message = $"« {ancien} » s'appelle désormais « {nom} ». Ses utilisateurs verront le nouveau nom à leur prochaine connexion." });
     }
 }

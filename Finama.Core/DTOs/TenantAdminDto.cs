@@ -17,7 +17,9 @@ public record DemandeAccesResponseDto(
     Guid PaysId,
     string Message,
     int Statut, // 0 = EnAttente, 1 = Approuve, 2 = Rejete
-    DateTime DateDemande
+    DateTime DateDemande,
+    DateTime? DateTraitement = null,
+    string? MotifRefus = null
 );
 
 public record ValiderDemandeAccesRequest(
@@ -83,3 +85,19 @@ public record TableauDeBordSaasDto(
     int Actifs7Jours, int ASurveiller, int Inactifs, int JamaisConnectes,
     List<InscriptionsSemaineDto> InscriptionsParSemaine,
     List<EcheanceDto> Echeances30Jours);
+
+// ===== Journal des actions, suppression d'entreprise, refus motivé, message aux clients =====
+
+public record JournalAdminDto(Guid Id, DateTime DateAction, string? Par, string Action, Guid? TenantId, string? Cible, string? Details);
+
+/// <summary>Suppression d'une entreprise : le nom doit être retapé pour confirmer.</summary>
+public record SupprimerTenantRequest(string ConfirmationNom);
+
+public record RefuserDemandeRequest(string? Motif, bool EnvoyerEmail = true);
+
+/// <summary>Cible : « tous », « essai », « payants » ou « expires ».</summary>
+public record MessageClientsRequest(string Sujet, string Message, string Cible = "tous", bool TestSeulement = false);
+
+public record DestinatairesMessageDto(int Entreprises, int Destinataires);
+
+public record ResultatMessageDto(int Envoyes, int Echecs, List<string> EchecsEmails);

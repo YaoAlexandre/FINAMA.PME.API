@@ -43,3 +43,17 @@ public class NotificationEnvoyeeConfiguration : IEntityTypeConfiguration<Notific
         b.HasIndex(x => new { x.TenantId, x.Cle }).IsUnique();
     }
 }
+
+public class JournalAdminConfiguration : IEntityTypeConfiguration<JournalAdmin>
+{
+    public void Configure(EntityTypeBuilder<JournalAdmin> b)
+    {
+        b.ToTable("JournalAdmin");
+        b.Property(x => x.ParNom).HasMaxLength(150);
+        b.Property(x => x.Action).HasMaxLength(80).IsRequired();
+        b.Property(x => x.Cible).HasMaxLength(200);
+        b.Property(x => x.Details).HasMaxLength(1000);
+        b.HasIndex(x => x.DateAction);
+        b.HasIndex(x => x.TenantId);
+    }
+}

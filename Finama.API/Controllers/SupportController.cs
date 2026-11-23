@@ -35,7 +35,8 @@ public class SupportController : ControllerBase
     /// <summary>Ouvre une session support sur une entreprise. Réservé au SuperAdmin hors session support.</summary>
     [HttpPost("api/superadmin/support/{tenantId:guid}")]
     [Authorize(Roles = "SuperAdmin")]
-    public async Task<IActionResult> Demarrer(Guid tenantId, [FromBody] DemarrerSupportRequest request, CancellationToken ct)
+    public async Task<IActionResult> Demarrer(Guid tenantId, [FromBody] DemarrerSupportRequest request,
+        [FromServices] Finama.Infrastructure.Services.IJournalAdminService journal, CancellationToken ct)
     {
         if (User.HasClaim(c => c.Type == SupportClaims.SessionId))
             return BadRequest(new { message = "Quittez d'abord la session support en cours." });
@@ -69,6 +70,8 @@ public class SupportController : ControllerBase
         };
         _db.AccesSupports.Add(acces);
         await _db.SaveChangesAsync(ct);
+        await journal.NoterAsync("Accès support ouvert", tenant.Nom, tenant.Id,
+            $"{(acces.LectureSeule ? "Lecture seule" : "Modification permise")}, {duree} min · Motif : {acces.Motif}");
 
         var claims = new List<Claim>
         {

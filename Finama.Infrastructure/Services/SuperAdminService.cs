@@ -13,11 +13,13 @@ public interface ISuperAdminService
     // Demandes d'accès
     Task<List<DemandeAccesResponseDto>> ObtenirDemandesAccesAsync();
     Task ApprouverDemandeAccesAsync(Guid demandeId);
-    Task RefuserDemandeAccesAsync(Guid demandeId);
+    /// <returns>true si l'e-mail au prospect est parti.</returns>
+    Task<bool> RefuserDemandeAccesAsync(Guid demandeId, string? motif = null, bool envoyerEmail = false);
 
     // Entreprises
     Task<List<TenantAdminDto>> ObtenirTenantsAsync();
     Task ChangerStatutTenantAsync(Guid tenantId, bool actif);
+    Task SupprimerTenantAsync(Guid tenantId, string confirmationNom);
     Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request, Guid? parId = null, string? parNom = null);
 
     // Paiements d'abonnement
@@ -37,6 +39,10 @@ public interface ISuperAdminService
     // Rattrapage
     Task<int> InitialiserPlanComptableTenantAsync(Guid tenantId);
     Task<int> InitialiserPlanComptableTousTenantsAsync();
+
+    // Message à tous les clients
+    Task<DestinatairesMessageDto> CompterDestinatairesAsync(string cible);
+    Task<ResultatMessageDto> EnvoyerMessageClientsAsync(MessageClientsRequest request);
 }
 
 public class SuperAdminService : ISuperAdminService
@@ -44,13 +50,15 @@ public class SuperAdminService : ISuperAdminService
     private readonly AppDbContext _db;
     private readonly IEmailService _emailService;
     private readonly Microsoft.Extensions.Configuration.IConfiguration _config;
+    private readonly IJournalAdminService _journal;
 
     /// <summary>Délai minimal entre deux relances d'une même entreprise.</summary>
     private static readonly TimeSpan DelaiEntreRelances = TimeSpan.FromHours(24);
     private const string PrefixeRelance = "relance:";
 
-    public SuperAdminService(AppDbContext db, IEmailService emailService, Microsoft.Extensions.Configuration.IConfiguration config)
+    public SuperAdminService(AppDbContext db, IEmailService emailService, Microsoft.Extensions.Configuration.IConfiguration config, IJournalAdminService journal)
     {
+        _journal = journal;
         _db = db;
         _emailService = emailService;
         _config = config;
@@ -155,6 +163,7 @@ public class SuperAdminService : ISuperAdminService
             DateEnvoi = DateTime.UtcNow
         });
         await _db.SaveChangesAsync();
+        await _journal.NoterAsync("Prospect relancé", tenant.Nom, tenant.Id, $"Nouveaux identifiants envoyés à {admin.Email}");
     }
 
     private static string MailRelance(string prenom, string entreprise, string email, string motDePasse, string urlConnexion, DateTime? finEssai)
@@ -198,7 +207,9 @@ public class SuperAdminService : ISuperAdminService
                 d.PaysId,
                 d.Message,
                 (int)d.Statut,
-                d.DateDemande
+                d.DateDemande,
+                d.DateTraitement,
+                d.MotifRefus
             ))
             .ToListAsync();
     }
@@ -288,6 +299,7 @@ public class SuperAdminService : ISuperAdminService
             });
 
             demande.Statut = StatutDemandeAcces.Approuvee;
+            demande.DateTraitement = DateTime.UtcNow;
 
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -298,12 +310,15 @@ public class SuperAdminService : ISuperAdminService
             throw;
         }
 
+        await _journal.NoterAsync("Demande approuvée", demande.NomEntreprise, tenantId,
+            $"Compte créé pour {demande.PrenomContact} {demande.NomContact} ({emailNormalise}), essai de {AbonnementConstants.DureeEssaiJours} jours");
+
         try
         {
             await _emailService.SendEmailAsync(
                 demande.Email,
                 "Votre compte Finama SaaS est activé",
-                $"<p>Bonjour {demande.PrenomContact},</p><p>Votre demande d'accès pour <b>{demande.NomEntreprise}</b> a été approuvée.</p><p>Voici vos identifiants temporaires :</p><ul><li>Email : {demande.Email}</li><li>Mot de passe : <b>{motDePasseTemp}</b></li></ul><p>Vous devrez le modifier à votre première connexion.</p>");
+                $"<p>Bonjour {System.Net.WebUtility.HtmlEncode(demande.PrenomContact)},</p><p>Votre demande d'accès pour <b>{System.Net.WebUtility.HtmlEncode(demande.NomEntreprise)}</b> a été approuvée.</p><p>Voici vos identifiants temporaires :</p><ul><li>Email : {System.Net.WebUtility.HtmlEncode(demande.Email)}</li><li>Mot de passe : <b>{motDePasseTemp}</b></li></ul><p>Vous devrez le modifier à votre première connexion.</p>");
         }
         catch (Exception ex)
         {
@@ -311,16 +326,65 @@ public class SuperAdminService : ISuperAdminService
         }
     }
 
-    public async Task RefuserDemandeAccesAsync(Guid demandeId)
+    public async Task<bool> RefuserDemandeAccesAsync(Guid demandeId, string? motif = null, bool envoyerEmail = false)
     {
         var demande = await _db.Set<DemandeAcces>().FindAsync(demandeId)
             ?? throw new KeyNotFoundException("Demande d'accès introuvable.");
 
         if (demande.Statut == StatutDemandeAcces.Approuvee)
             throw new InvalidOperationException("Une demande approuvée ne peut pas être refusée.");
+        if (demande.Statut == StatutDemandeAcces.Rejetee)
+            throw new InvalidOperationException("Cette demande a déjà été refusée.");
 
-        demande.Statut = StatutDemandeAcces.Rejetee; // adapte au nom réel de ton enum
+        motif = string.IsNullOrWhiteSpace(motif) ? null : motif.Trim();
+        if (motif is { Length: > 500 })
+            throw new InvalidOperationException("Le motif ne doit pas dépasser 500 caractères.");
+
+        demande.Statut = StatutDemandeAcces.Rejetee;
+        demande.MotifRefus = motif;
+        demande.DateTraitement = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+
+        // Le refus est enregistré même si l'e-mail ne part pas
+        var mailEnvoye = false;
+        if (envoyerEmail)
+        {
+            try
+            {
+                await _emailService.SendEmailAsync(demande.Email, "Votre demande d'accès à Finama",
+                    MailRefus(demande.PrenomContact, demande.NomEntreprise, motif));
+                mailEnvoye = true;
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[EMAIL WARNING] Refus : {ex.Message}"); }
+        }
+
+        await _journal.NoterAsync("Demande refusée", demande.NomEntreprise, null,
+            $"{(motif is null ? "Sans motif" : "Motif : " + motif)} · e-mail {(mailEnvoye ? "envoyé" : envoyerEmail ? "en échec" : "non envoyé")} ({demande.Email})");
+
+        return mailEnvoye;
+    }
+
+    private string MailRefus(string prenom, string entreprise, string? motif)
+    {
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var blocMotif = motif is null ? "" : $"""
+            <p style="background:#f3f4f6;border-radius:8px;padding:12px 14px;margin:16px 0"><b>Motif :</b> {H(motif).Replace("\n", "<br>")}</p>
+            """;
+        var whatsapp = new string((_config["Support:WhatsApp"] ?? "").Where(char.IsDigit).ToArray());
+        var contact = whatsapp.Length >= 8
+            ? $"""<p>Une question ? Écrivez-nous sur <a href="https://wa.me/{whatsapp}" style="color:#0f766e">WhatsApp</a>.</p>"""
+            : "";
+        return $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
+              <h2 style="color:#0f766e">Votre demande d'accès à Finama</h2>
+              <p>Bonjour {H(prenom)},</p>
+              <p>Merci de l'intérêt que vous portez à Finama. Après examen, nous ne pouvons pas donner suite
+                 pour le moment à la demande d'accès de <b>{H(entreprise)}</b>.</p>
+              {blocMotif}
+              {contact}
+              <p>Cordialement,<br>L'équipe Finama</p>
+            </div>
+            """;
     }
 
     public async Task<List<TenantAdminDto>> ObtenirTenantsAsync()
@@ -362,6 +426,56 @@ public class SuperAdminService : ISuperAdminService
         }
 
         await _db.SaveChangesAsync();
+        await _journal.NoterAsync(actif ? "Entreprise réactivée" : "Entreprise suspendue", tenant.Nom, tenant.Id);
+    }
+
+    /// <summary>
+    /// Supprime une entreprise (essai, doublon, compte de test). Suppression logique : les données restent en base
+    /// mais plus personne ne peut se connecter, et les adresses e-mail sont libérées pour une nouvelle inscription.
+    /// </summary>
+    public async Task SupprimerTenantAsync(Guid tenantId, string confirmationNom)
+    {
+        var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId && !t.IsDeleted)
+            ?? throw new KeyNotFoundException("Entreprise introuvable.");
+
+        if (!string.Equals((confirmationNom ?? "").Trim(), tenant.Nom.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Le nom saisi ne correspond pas au nom de l'entreprise.");
+
+        var utilisateurs = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId && !u.IsDeleted)
+            .ToListAsync();
+        if (utilisateurs.Any(u => u.Role == RoleUtilisateur.SuperAdmin))
+            throw new InvalidOperationException("Cette entreprise contient un compte SuperAdmin : elle ne peut pas être supprimée.");
+
+        var paiements = await _db.PaiementsAbonnement.CountAsync(p => p.TenantId == tenantId);
+        if (paiements > 0)
+            throw new InvalidOperationException(
+                $"{tenant.Nom} a {paiements} paiement(s) enregistré(s) : c'est un vrai client. " +
+                "Suspendez-le plutôt, ou annulez d'abord les paiements saisis par erreur.");
+
+        var horodatage = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+        foreach (var u in utilisateurs)
+        {
+            // L'adresse est renommée pour que la personne puisse se réinscrire plus tard avec le même e-mail
+            var ancien = u.Email;
+            u.Email = $"supprime-{horodatage}:{ancien}";
+            if (u.Email.Length > 200) u.Email = u.Email[..200];
+            u.IsDeleted = true;
+            u.EstActif = false;
+            u.RefreshToken = null;
+            u.RefreshTokenExpireAt = null;
+            u.OtpCode = null;
+            u.OtpExpireAt = null;
+            u.UpdatedAt = DateTime.UtcNow;
+        }
+
+        tenant.IsDeleted = true;
+        tenant.EstActif = false;
+        tenant.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        await _journal.NoterAsync("Entreprise supprimée", tenant.Nom, tenant.Id,
+            $"{utilisateurs.Count} utilisateur(s) supprimé(s) : {string.Join(", ", utilisateurs.Select(u => u.Email[(u.Email.IndexOf(':') + 1)..]))}");
     }
 
     public async Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request, Guid? parId = null, string? parNom = null)
@@ -404,6 +518,11 @@ public class SuperAdminService : ISuperAdminService
         }
 
         await _db.SaveChangesAsync();
+
+        await _journal.NoterAsync("Abonnement activé", tenant.Nom, tenant.Id,
+            $"{request.Plan}, {request.DureeJours} jours, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}" +
+            (paiement is null ? " · sans paiement"
+                : $" · paiement {paiement.Montant.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))} {(paiement.Devise == "XOF" ? "FCFA" : paiement.Devise)} ({LibelleMode(paiement.Mode)})"));
 
         if (paiement is not null)
         {
@@ -480,6 +599,8 @@ public class SuperAdminService : ISuperAdminService
         paiement.IsDeleted = true;
         paiement.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        await _journal.NoterAsync("Paiement annulé", await NomTenantAsync(paiement.TenantId), paiement.TenantId,
+            $"{paiement.Montant.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))} {(paiement.Devise == "XOF" ? "FCFA" : paiement.Devise)} du {paiement.DatePaiement:dd/MM/yyyy} ({LibelleMode(paiement.Mode)})");
     }
 
     public static string LibelleMode(ModePaiementAbonnement mode) => mode switch
@@ -549,6 +670,7 @@ public class SuperAdminService : ISuperAdminService
         }
 
         await _db.SaveChangesAsync();
+        await _journal.NoterAsync(actif ? "Utilisateur activé" : "Utilisateur désactivé", user.Email, user.TenantId, await NomTenantAsync(user.TenantId));
     }
 
     public async Task ReinitialiserMotDePasseAsync(Guid utilisateurId)
@@ -564,13 +686,14 @@ public class SuperAdminService : ISuperAdminService
         user.OtpExpireAt = null;
 
         await _db.SaveChangesAsync();
+        await _journal.NoterAsync("Mot de passe réinitialisé", user.Email, user.TenantId, await NomTenantAsync(user.TenantId));
 
         try
         {
             await _emailService.SendEmailAsync(
                 user.Email,
                 "Réinitialisation de votre mot de passe Finama",
-                $"<p>Bonjour {user.Prenom},</p><p>Votre mot de passe a été réinitialisé.</p><p>Mot de passe temporaire : <b>{motDePasseTemp}</b></p><p>Vous devrez le modifier à votre prochaine connexion.</p>");
+                $"<p>Bonjour {System.Net.WebUtility.HtmlEncode(user.Prenom)},</p><p>Votre mot de passe a été réinitialisé.</p><p>Mot de passe temporaire : <b>{motDePasseTemp}</b></p><p>Vous devrez le modifier à votre prochaine connexion.</p>");
         }
         catch (Exception ex)
         {
@@ -600,6 +723,7 @@ public class SuperAdminService : ISuperAdminService
         user.RefreshTokenExpireAt = null;
 
         await _db.SaveChangesAsync();
+        await _journal.NoterAsync("Utilisateur supprimé", user.Email, user.TenantId, await NomTenantAsync(user.TenantId));
     }
 
     private async Task<Utilisateur> ObtenirUtilisateurModifiableAsync(Guid utilisateurId)
@@ -669,7 +793,10 @@ public class SuperAdminService : ISuperAdminService
         }
 
         if (modifie)
+        {
             await _db.SaveChangesAsync();
+            await _journal.NoterAsync("Comptabilité initialisée", await NomTenantAsync(tenantId), tenantId);
+        }
 
         return modifie ? 1 : 0;
     }
@@ -687,6 +814,114 @@ public class SuperAdminService : ISuperAdminService
 
         return repares; // nombre d'entreprises effectivement complétées
     }
+
+    // ===== Message à tous les clients =====
+
+    private const int MaxDestinatairesMessage = 1000;
+
+    /// <summary>Administrateurs actifs des entreprises actives de la cible (un e-mail par personne).</summary>
+    private async Task<List<(string Email, string Prenom, string Entreprise)>> DestinatairesAsync(string cible)
+    {
+        var maintenant = DateTime.UtcNow;
+        var tenants = _db.Tenants.IgnoreQueryFilters().Where(t => !t.IsDeleted && t.EstActif);
+        tenants = (cible ?? "tous").ToLowerInvariant() switch
+        {
+            "tous" => tenants,
+            "essai" => tenants.Where(t => t.Plan == PlanAbonnement.Trial && (t.AbonnementExpireAt == null || t.AbonnementExpireAt > maintenant)),
+            "payants" => tenants.Where(t => t.Plan != PlanAbonnement.Trial && (t.AbonnementExpireAt == null || t.AbonnementExpireAt > maintenant)),
+            "expires" => tenants.Where(t => t.AbonnementExpireAt != null && t.AbonnementExpireAt <= maintenant),
+            _ => throw new InvalidOperationException("Cible inconnue : choisissez tous, essai, payants ou expires.")
+        };
+
+        var lignes = await (from u in _db.Utilisateurs.IgnoreQueryFilters()
+                            join t in tenants on u.TenantId equals t.Id
+                            where !u.IsDeleted && u.EstActif && u.Role == RoleUtilisateur.AdminTenant
+                            orderby t.Nom
+                            select new { u.Email, u.Prenom, Entreprise = t.Nom })
+                           .ToListAsync();
+
+        return lignes
+            .DistinctBy(l => l.Email.Trim().ToLowerInvariant())
+            .Select(l => (l.Email.Trim(), l.Prenom, l.Entreprise))
+            .ToList();
+    }
+
+    public async Task<DestinatairesMessageDto> CompterDestinatairesAsync(string cible)
+    {
+        var d = await DestinatairesAsync(cible);
+        return new DestinatairesMessageDto(d.Select(x => x.Entreprise).Distinct().Count(), d.Count);
+    }
+
+    public async Task<ResultatMessageDto> EnvoyerMessageClientsAsync(MessageClientsRequest request)
+    {
+        var sujet = (request.Sujet ?? "").Trim();
+        var message = (request.Message ?? "").Trim();
+        if (sujet.Length is < 3 or > 150)
+            throw new InvalidOperationException("Le sujet doit faire entre 3 et 150 caractères.");
+        if (message.Length is < 10 or > 5000)
+            throw new InvalidOperationException("Le message doit faire entre 10 et 5 000 caractères.");
+
+        List<(string Email, string Prenom, string Entreprise)> destinataires;
+        if (request.TestSeulement)
+        {
+            var (_, nom, email) = _journal.Auteur();
+            if (string.IsNullOrWhiteSpace(email))
+                throw new InvalidOperationException("Votre adresse e-mail est introuvable : impossible d'envoyer le test.");
+            destinataires = [(email, (nom ?? "").Split(' ')[0], "Finama (test)")];
+        }
+        else
+        {
+            destinataires = await DestinatairesAsync(request.Cible);
+            if (destinataires.Count == 0)
+                throw new InvalidOperationException("Aucun client ne correspond à cette cible.");
+            if (destinataires.Count > MaxDestinatairesMessage)
+                throw new InvalidOperationException($"Trop de destinataires ({destinataires.Count}) : {MaxDestinatairesMessage} au maximum par envoi.");
+        }
+
+        var echecs = new List<string>();
+        var envoyes = 0;
+        foreach (var d in destinataires)
+        {
+            try
+            {
+                await _emailService.SendEmailAsync(d.Email, (request.TestSeulement ? "[TEST] " : "") + sujet,
+                    MailMessageClients(d.Prenom, message));
+                envoyes++;
+            }
+            catch (Exception ex)
+            {
+                echecs.Add(d.Email);
+                System.Diagnostics.Debug.WriteLine($"[EMAIL WARNING] Message clients → {d.Email} : {ex.Message}");
+            }
+            // Le fournisseur d'e-mails limite le débit (2 envois par seconde)
+            if (destinataires.Count > 1) await Task.Delay(600);
+        }
+
+        if (!request.TestSeulement)
+            await _journal.NoterAsync("Message envoyé aux clients", sujet, null,
+                $"Cible : {request.Cible} · {envoyes} envoyé(s)" + (echecs.Count > 0 ? $", {echecs.Count} échec(s) : {string.Join(", ", echecs)}" : ""));
+
+        return new ResultatMessageDto(envoyes, echecs.Count, echecs);
+    }
+
+    private static string MailMessageClients(string prenom, string message)
+    {
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var corps = string.Join("", message.Replace("\r\n", "\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => $"<p>{H(p.Trim()).Replace("\n", "<br>")}</p>"));
+        var salutation = string.IsNullOrWhiteSpace(prenom) ? "Bonjour," : $"Bonjour {H(prenom)},";
+        return $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937;line-height:1.5">
+              <p>{salutation}</p>
+              {corps}
+              <p>L'équipe Finama</p>
+            </div>
+            """;
+    }
+
+    private async Task<string?> NomTenantAsync(Guid? tenantId)
+        => tenantId is null ? null
+            : await _db.Tenants.IgnoreQueryFilters().Where(t => t.Id == tenantId).Select(t => t.Nom).FirstOrDefaultAsync();
 
     private static string GenererSlug(string nom)
     {

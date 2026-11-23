@@ -41,6 +41,7 @@ public class AppDbContext : DbContext
     public DbSet<ReglementFacture> ReglementsFacture => Set<ReglementFacture>();
     public DbSet<PieceComptabilisee> PiecesComptabilisees => Set<PieceComptabilisee>();
     public DbSet<PaiementAbonnement> PaiementsAbonnement => Set<PaiementAbonnement>();
+    public DbSet<JournalAdmin> JournalAdmin => Set<JournalAdmin>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

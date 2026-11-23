@@ -447,7 +447,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("11111111-1111-1111-1111-111111111111"),
                             Code = "USD",
-                            CreatedAt = new DateTime(2026, 11, 23, 14, 2, 49, 510, DateTimeKind.Utc).AddTicks(5121),
+                            CreatedAt = new DateTime(2026, 11, 23, 16, 41, 6, 512, DateTimeKind.Utc).AddTicks(6043),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -459,7 +459,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("22222222-2222-2222-2222-222222222222"),
                             Code = "XOF",
-                            CreatedAt = new DateTime(2026, 11, 23, 14, 2, 49, 536, DateTimeKind.Utc).AddTicks(2062),
+                            CreatedAt = new DateTime(2026, 11, 23, 16, 41, 6, 536, DateTimeKind.Utc).AddTicks(3948),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -471,7 +471,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("33333333-3333-3333-3333-333333333333"),
                             Code = "EUR",
-                            CreatedAt = new DateTime(2026, 11, 23, 14, 2, 49, 536, DateTimeKind.Utc).AddTicks(2242),
+                            CreatedAt = new DateTime(2026, 11, 23, 16, 41, 6, 536, DateTimeKind.Utc).AddTicks(4190),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -483,7 +483,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("44444444-4444-4444-4444-444444444444"),
                             Code = "GHS",
-                            CreatedAt = new DateTime(2026, 11, 23, 14, 2, 49, 536, DateTimeKind.Utc).AddTicks(2259),
+                            CreatedAt = new DateTime(2026, 11, 23, 16, 41, 6, 536, DateTimeKind.Utc).AddTicks(4211),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -495,7 +495,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("55555555-5555-5555-5555-555555555555"),
                             Code = "NGN",
-                            CreatedAt = new DateTime(2026, 11, 23, 14, 2, 49, 536, DateTimeKind.Utc).AddTicks(2269),
+                            CreatedAt = new DateTime(2026, 11, 23, 16, 41, 6, 536, DateTimeKind.Utc).AddTicks(4220),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -684,6 +684,56 @@ namespace Finama.Infrastructure.Migrations
                         .HasFilter("[TenantId] IS NOT NULL");
 
                     b.ToTable("Factures");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.JournalAdmin", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Cible")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DateAction")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("ParId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ParNom")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DateAction");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("JournalAdmin", (string)null);
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.LigneDevis", b =>
