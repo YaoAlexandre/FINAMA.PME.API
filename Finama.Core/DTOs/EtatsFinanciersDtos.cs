@@ -26,4 +26,18 @@ public record EtatsFinanciersDto(
     List<SectionPassifDto> Passif, decimal TotalPassif, decimal? TotalPassifN1,
     List<LigneEtatDto> CompteResultat,
     List<LigneEtatDto> FluxTresorerie,
-    List<ControleEtatDto> Controles);
+    List<ControleEtatDto> Controles,
+    FicheIdentificationDto? Identification = null,
+    List<NoteAnnexeDto>? Notes = null,
+    EtatsSmtDto? Smt = null);
+
+// ===== Notes annexes (tableaux chiffrés) =====
+
+/// <summary>Une note annexe : un titre, des en-têtes de colonnes et des lignes (première colonne = libellé).</summary>
+public record NoteAnnexeDto(string Numero, string Titre, List<string> Colonnes, List<LigneNoteDto> Lignes, string? Commentaire);
+
+public record LigneNoteDto(string Libelle, List<decimal?> Valeurs, bool EstTotal = false);
+
+// ===== Système minimal de trésorerie (SMT) =====
+
+public record EtatsSmtDto(List<LigneEtatDto> Bilan, List<LigneEtatDto> Resultat);

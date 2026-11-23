@@ -184,6 +184,39 @@ public class ExportsController : ControllerBase
 
         using var xl = await EditionAsync(format);
 
+        // ── Fiche d'identification (en-tête de la liasse) ──
+        if (e.Identification is { } fiche)
+        {
+            var id = fiche.Identification;
+            var fi = xl.AjouterFeuille("Identification", "Fiche d'identification", periode, [new("Rubrique", 34), new("Renseignement", 70)]);
+            void R(string rubrique, string? valeur) => fi.AjouterLigne(rubrique, string.IsNullOrWhiteSpace(valeur) ? "—" : valeur);
+            fi.AjouterSection("Entreprise");
+            R("Raison sociale", fiche.RaisonSociale);
+            R("Forme juridique", id.FormeJuridique);
+            R("Adresse du siège", fiche.Adresse);
+            R("Téléphone", fiche.Telephone);
+            R("E-mail", fiche.Email);
+            R("Pays", fiche.Pays);
+            R("Activité principale", id.ActivitePrincipale);
+            R("Date de début d'activité", id.DateDebutActivite?.ToString("dd/MM/yyyy"));
+            R("Capital social", id.CapitalSocial is { } cap ? $"{cap:N0} {fiche.Devise}" : null);
+            R("Effectif", id.Effectif?.ToString());
+            fi.AjouterSection("Immatriculations");
+            R("N° d'identification fiscale", fiche.NumeroFiscal);
+            R("RCCM", id.Rccm);
+            R("N° CNSS", id.NumeroCnss);
+            R("Régime fiscal", id.RegimeFiscal);
+            R("Centre des impôts", id.CentreImpots);
+            R("Système comptable", id.Systeme == 1 ? "Système minimal de trésorerie (SMT)" : "Système normal");
+            fi.AjouterSection("Dirigeants et conseils");
+            foreach (var d in (id.Dirigeants ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).DefaultIfEmpty(""))
+                R("Dirigeant", d);
+            R("Expert-comptable", id.ExpertComptable);
+            R("Commissaire aux comptes", id.CommissaireAuxComptes);
+            if (fiche.Manquants.Count > 0) fi.AjouterNote($"À compléter : {string.Join(", ", fiche.Manquants)}.");
+            fi.Terminer(filtres: false);
+        }
+
         // ── Bilan actif ──
         var fa = xl.AjouterFeuille("Bilan actif", "Bilan — Actif", periode, Colonnes(
             new("Réf.", 6), new("Rubrique", 48), new("Brut", 16, FormatColonne.Montant), new("Amort. / Dépréc.", 16, FormatColonne.Montant)));
@@ -236,6 +269,34 @@ public class ExportsController : ControllerBase
         Etat("Flux de trésorerie", "Tableau des flux de trésorerie", e.FluxTresorerie,
             "Méthode indirecte à partir de la capacité d'autofinancement globale (CAFG). Encaissements en positif, décaissements en négatif.");
 
+        // ── Système minimal de trésorerie : présentation simplifiée pour les très petites entreprises ──
+        if (e.Smt is { } smt && e.Identification?.Identification.Systeme == 1)
+        {
+            Etat("Bilan SMT", "Bilan — système minimal de trésorerie", smt.Bilan, "Présentation simplifiée des mêmes chiffres que le bilan du système normal.");
+            Etat("Recettes et dépenses", "Compte de résultat — système minimal de trésorerie", smt.Resultat, "Recettes et dépenses de l'exercice, regroupées par nature.");
+        }
+
+        // ── Notes annexes ──
+        if (e.Notes is { Count: > 0 } notes)
+        {
+            var largeurMax = notes.Max(n => n.Colonnes.Count);
+            var colonnes = new List<ColonneExcel> { new("Rubrique", 52) };
+            for (var i = 1; i < largeurMax; i++) colonnes.Add(new("", 18, FormatColonne.Montant));
+            var fn = xl.AjouterFeuille("Notes annexes", "Notes annexes (tableaux chiffrés)", periode, colonnes);
+            foreach (var n in notes)
+            {
+                fn.AjouterSection($"Note {n.Numero} — {n.Titre}");
+                fn.AjouterLigneTotal(n.Colonnes.Cast<object?>().ToArray());
+                foreach (var l in n.Lignes)
+                {
+                    object?[] v = [l.Libelle, .. l.Valeurs.Cast<object?>()];
+                    if (l.EstTotal) fn.AjouterLigneTotal(v); else fn.AjouterLigne(v);
+                }
+                if (n.Commentaire is not null) fn.AjouterLigne(n.Commentaire);
+            }
+            fn.Terminer(filtres: false);
+        }
+
         // ── Contrôles ──
         var fc = xl.AjouterFeuille("Contrôles", "Contrôles de cohérence", periode,
             [new("Résultat", 12), new("Contrôle", 52), new("Détail", 80)]);
@@ -245,6 +306,117 @@ public class ExportsController : ControllerBase
         fc.Terminer(filtres: false);
 
         return Fichier(xl, $"EtatsFinanciers_SYSCOHADA_{exercice.Annee}");
+    }
+
+    /// <summary>Registre des immobilisations (situation à la fin de l'exercice) et plans d'amortissement.</summary>
+    [HttpGet("immobilisations")]
+    [Authorize(Policy = Policies.LectureSeule)]
+    public async Task<IActionResult> Immobilisations([FromQuery] Guid? exerciceId,
+        [FromServices] Finama.API.Services.IImmobilisationsService immos, [FromQuery] string? format = null)
+    {
+        var exercice = await ExerciceAsync(exerciceId);
+        var liste = await immos.ListerAsync(exercice.Annee);
+        using var xl = await EditionAsync(format);
+
+        var f = xl.AjouterFeuille("Registre", "Registre des immobilisations", $"Situation au 31/12/{exercice.Annee}",
+        [
+            new("Code", 11), new("Désignation", 34), new("Compte", 9), new("Mise en service", 12, FormatColonne.Date),
+            new("Valeur d'origine", 15, FormatColonne.Montant), new("Durée (ans)", 8, FormatColonne.Entier), new("Mode", 10),
+            new($"Dotation {exercice.Annee}", 15, FormatColonne.Montant), new("Cumul amort.", 15, FormatColonne.Montant),
+            new("Valeur nette", 15, FormatColonne.Montant), new("État", 18),
+        ]);
+        foreach (var i in liste)
+            f.AjouterLigne(i.Code, i.Libelle, i.CompteImmobilisation, i.DateMiseEnService, i.ValeurAcquisition, i.DureeAnnees,
+                i.Mode == 1 ? "Dégressif" : "Linéaire", i.DotationAnnee, i.CumulFinAnnee, i.ValeurNette, i.Etat);
+        f.AjouterTotalFormule("TOTAL", 5, 8, 9, 10);
+        f.Terminer();
+
+        var fp = xl.AjouterFeuille("Plans d'amortissement", "Plans d'amortissement", null,
+        [
+            new("Année", 8, FormatColonne.Entier), new("Taux %", 8), new("Dotation", 15, FormatColonne.Montant),
+            new("Cumul", 15, FormatColonne.Montant), new("Valeur nette", 15, FormatColonne.Montant), new("Comptabilisée", 13),
+        ]);
+        foreach (var i in liste)
+        {
+            fp.AjouterSection($"{i.Code} — {i.Libelle} ({i.ValeurAcquisition:N0}, {i.DureeAnnees} ans, {(i.Mode == 1 ? "dégressif" : "linéaire")})");
+            foreach (var l in await immos.PlanAsync(i.Id))
+                fp.AjouterLigne(l.Annee, l.Taux, l.Dotation, l.Cumul, l.ValeurNette, l.Passee ? "Oui" : "");
+        }
+        fp.Terminer(filtres: false);
+        return Fichier(xl, $"Immobilisations_{exercice.Annee}");
+    }
+
+    /// <summary>Balance âgée des clients ou des fournisseurs (montants non lettrés par ancienneté).</summary>
+    [HttpGet("balance-agee")]
+    [Authorize(Policy = Policies.LectureSeule)]
+    public async Task<IActionResult> BalanceAgee([FromQuery] Guid? exerciceId, [FromQuery] string type, [FromQuery] DateTime? date,
+        [FromServices] Finama.API.Services.ILettrageService lettrage, [FromQuery] string? format = null)
+    {
+        var exercice = await ExerciceAsync(exerciceId);
+        var b = await lettrage.BalanceAgeeAsync(exercice.Id, type == "fournisseurs", date ?? DateTime.Today);
+        using var xl = await EditionAsync(format);
+        var f = xl.AjouterFeuille("Balance âgée", $"Balance âgée des {b.Type}", $"Au {b.DateReference:dd/MM/yyyy} · lignes non lettrées",
+        [
+            new(b.Type == "fournisseurs" ? "Fournisseur" : "Client", 32), new("Compte", 10),
+            new("Non échu", 14, FormatColonne.Montant), new("1 à 30 j", 14, FormatColonne.Montant), new("31 à 60 j", 14, FormatColonne.Montant),
+            new("61 à 90 j", 14, FormatColonne.Montant), new("+ de 90 j", 14, FormatColonne.Montant), new("Total", 15, FormatColonne.Montant),
+        ]);
+        foreach (var l in b.Lignes) f.AjouterLigne(l.Tiers, l.Compte, l.NonEchu, l.De1a30, l.De31a60, l.De61a90, l.Plus90, l.Total);
+        f.AjouterTotalFormule("TOTAL", 3, 4, 5, 6, 7, 8);
+        f.Terminer();
+        return Fichier(xl, $"BalanceAgee_{b.Type}_{b.DateReference:yyyy-MM-dd}");
+    }
+
+    /// <summary>Déclaration de TVA d'une période (détail par compte).</summary>
+    [HttpGet("tva")]
+    [Authorize(Policy = Policies.LectureSeule)]
+    public async Task<IActionResult> Tva([FromQuery] DateTime du, [FromQuery] DateTime au,
+        [FromServices] Finama.API.Services.ITvaService tva, [FromQuery] string? format = null)
+    {
+        var d = await tva.DeclarationAsync(du, au);
+        using var xl = await EditionAsync(format);
+        var f = xl.AjouterFeuille("TVA", "Déclaration de TVA", $"Période du {d.Du:dd/MM/yyyy} au {d.Au:dd/MM/yyyy}",
+            [new("Compte", 10), new("Libellé", 56), new("Montant", 18, FormatColonne.Montant)]);
+        f.AjouterLigne(null, "Chiffre d'affaires hors taxes (comptes 70)", d.ChiffreAffairesHT);
+        f.AjouterSection("TVA collectée");
+        foreach (var l in d.DetailCollectee) f.AjouterLigne(l.Compte, l.Libelle, l.Montant);
+        f.AjouterLigneTotal(null, "Total TVA collectée", d.TvaCollectee);
+        f.AjouterSection("TVA déductible");
+        foreach (var l in d.DetailDeductible) f.AjouterLigne(l.Compte, l.Libelle, l.Montant);
+        f.AjouterLigneTotal(null, "Total TVA déductible", d.TvaDeductible);
+        f.AjouterSection("Liquidation");
+        f.AjouterLigne(null, "Crédit de TVA de la période précédente", d.CreditAnterieur);
+        f.AjouterLigneTotal(null, "TVA À PAYER", d.TvaAPayer);
+        f.AjouterLigneTotal(null, "CRÉDIT DE TVA À REPORTER", d.CreditAReporter);
+        foreach (var a in d.Avertissements) f.AjouterNote("⚠ " + a);
+        if (d.LiquidationReference is not null) f.AjouterNote($"Liquidation comptabilisée : écriture {d.LiquidationReference}.");
+        f.Terminer(filtres: false);
+        return Fichier(xl, $"TVA_{d.Du:yyyy-MM-dd}_{d.Au:yyyy-MM-dd}");
+    }
+
+    /// <summary>État de rapprochement bancaire à la date d'un relevé.</summary>
+    [HttpGet("rapprochement")]
+    [Authorize(Policy = Policies.LectureSeule)]
+    public async Task<IActionResult> Rapprochement([FromQuery] Guid compteId, [FromQuery] DateTime dateReleve,
+        [FromServices] Finama.API.Services.IRapprochementService rapprochement, [FromQuery] string? format = null)
+    {
+        var e = await rapprochement.EtatAsync(compteId, dateReleve);
+        using var xl = await EditionAsync(format);
+        var f = xl.AjouterFeuille("Rapprochement", "État de rapprochement bancaire", $"{e.Compte} · relevé au {e.DateReleve:dd/MM/yyyy}",
+            [new("Date", 11, FormatColonne.Date), new("Pièce", 16), new("Libellé", 44), new("Montant", 16, FormatColonne.Montant)]);
+        f.AjouterLigneTotal(null, null, "Solde comptable à la date du relevé", e.SoldeComptable);
+        f.AjouterSection("Encaissements enregistrés, pas encore sur le relevé (à déduire)");
+        foreach (var l in e.Lignes.Where(l => !l.Pointee && l.Debit > 0)) f.AjouterLigne(l.Date, l.Reference, l.Libelle, -l.Debit);
+        f.AjouterSection("Décaissements enregistrés, pas encore sur le relevé (à ajouter)");
+        foreach (var l in e.Lignes.Where(l => !l.Pointee && l.Credit > 0)) f.AjouterLigne(l.Date, l.Reference, l.Libelle, l.Credit);
+        f.AjouterLigneTotal(null, null, "Solde attendu sur le relevé", e.SoldeReleveTheorique);
+        if (e.SoldeReleve is { } sr)
+        {
+            f.AjouterLigneTotal(null, null, "Solde réel du relevé", sr);
+            f.AjouterNote(e.Ecart == 0 ? "✓ Rapprochement équilibré." : $"⚠ Écart à expliquer : {e.Ecart:N0}.");
+        }
+        f.Terminer(filtres: false);
+        return Fichier(xl, $"Rapprochement_{e.DateReleve:yyyy-MM-dd}");
     }
 
     // ═════════════════════════════════════════════════════════════════════════

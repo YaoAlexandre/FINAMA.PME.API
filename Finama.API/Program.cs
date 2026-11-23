@@ -96,6 +96,10 @@ builder.Services.AddHostedService<AlertesPlateformeService>();
 builder.Services.AddHostedService<RappelsAbonnementService>();
 builder.Services.AddScoped<IActiviteClientsService, ActiviteClientsService>();
 builder.Services.AddScoped<IEtatsFinanciersService, EtatsFinanciersService>();
+builder.Services.AddScoped<IImmobilisationsService, ImmobilisationsService>();
+builder.Services.AddScoped<ILettrageService, LettrageService>();
+builder.Services.AddScoped<IRapprochementService, RapprochementService>();
+builder.Services.AddScoped<ITvaService, TvaService>();
 builder.Services.AddScoped<ILiaisonComptableService, LiaisonComptableService>();
 builder.Services.AddScoped<IValidator<CreerEcritureRequest>, CreerEcritureValidator>();
 

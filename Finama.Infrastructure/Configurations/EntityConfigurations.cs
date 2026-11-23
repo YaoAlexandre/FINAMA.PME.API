@@ -105,6 +105,9 @@ public class LigneEcritureConfiguration : IEntityTypeConfiguration<LigneEcriture
         b.Property(e => e.TauxChange).HasColumnType("decimal(18,6)");
         b.Property(e => e.MontantDeviseBase).HasColumnType("decimal(18,2)");
         b.Property(e => e.Devise).HasMaxLength(3);
+        b.Property(e => e.Lettrage).HasMaxLength(10);
+        b.HasIndex(e => new { e.CompteId, e.Lettrage });
+        b.HasIndex(e => e.RapprochementId);
         b.HasOne(e => e.Compte)
             .WithMany(c => c.Lignes)
             .HasForeignKey(e => e.CompteId)
