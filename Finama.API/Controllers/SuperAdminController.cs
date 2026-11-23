@@ -54,6 +54,25 @@ public class SuperAdminController : ControllerBase
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    // ===== Relance des inscrits qui ne se sont jamais connectés =====
+
+    [HttpGet("prospects-a-relancer")]
+    public async Task<IActionResult> ObtenirProspectsARelancer()
+        => Ok(await _superAdminService.ObtenirProspectsARelancerAsync());
+
+    [HttpPost("tenants/{tenantId:guid}/relancer")]
+    public async Task<IActionResult> RelancerProspect(Guid tenantId)
+    {
+        try
+        {
+            await _superAdminService.RelancerProspectAsync(tenantId);
+            return Ok(new { message = "E-mail de relance envoyé avec de nouveaux identifiants." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (HttpRequestException) { return StatusCode(StatusCodes.Status502BadGateway, new { message = "L'e-mail n'a pas pu être envoyé. Réessayez plus tard." }); }
+    }
+
     [HttpGet("tenants/{tenantId:guid}/utilisateurs")]
     public async Task<IActionResult> ObtenirUtilisateursTenant(Guid tenantId)
         => Ok(await _superAdminService.ObtenirUtilisateursTenantAsync(tenantId));

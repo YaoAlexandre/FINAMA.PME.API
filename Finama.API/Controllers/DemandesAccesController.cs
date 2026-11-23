@@ -15,12 +15,17 @@ public class DemandesAccesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IAuthService _authService;
     private readonly IEmailService _emailService;
+    private readonly IConfiguration _config;
+    private readonly ILogger<DemandesAccesController> _log;
 
-    public DemandesAccesController(AppDbContext db, IAuthService authService, IEmailService emailService)
+    public DemandesAccesController(AppDbContext db, IAuthService authService, IEmailService emailService,
+        IConfiguration config, ILogger<DemandesAccesController> log)
     {
         _db = db;
         _authService = authService;
         _emailService = emailService;
+        _config = config;
+        _log = log;
     }
 
     /// <summary>
@@ -61,21 +66,26 @@ public class DemandesAccesController : ControllerBase
         _db.DemandesAcces.Add(demande);
         await _db.SaveChangesAsync();
 
-        // 3. Notification e-mail optionnelle à l'administrateur Finama (Fire-and-forget)
+        // 3. Notifications e-mail (fire-and-forget) : l'équipe Finama et le prospect.
+        //    Les destinataires sont lus maintenant : le DbContext ne survit pas à la requête.
+        var destinataires = await ObtenirEmailsAdministrateursAsync();
+        var urlTraitement = $"{(_config["App:UrlWeb"] ?? "https://app.finamaweb.com").TrimEnd('/')}/superadmin/demandes-acces";
+        var (sujetAdmin, corpsAdmin) = MailNouvelleDemande(demande, pays.Nom, urlTraitement);
+        var (sujetProspect, corpsProspect) = MailAccuseReception(demande);
+
         _ = Task.Run(async () =>
         {
-            try
+            if (destinataires.Count == 0)
+                _log.LogWarning("Demande d'accès {Entreprise} : aucun administrateur à prévenir.", demande.NomEntreprise);
+
+            foreach (var email in destinataires)
             {
-                // Mail automatique de confirmation au prospect
-                await _emailService.SendOtpEmailByResendAsync(
-                    demande.Email,
-                    $"Bonjour {demande.PrenomContact}, nous avons bien reçu votre demande d'accès pour {demande.NomEntreprise}. Notre équipe l'examine."
-                );
+                try { await _emailService.SendEmailAsync(email, sujetAdmin, corpsAdmin); }
+                catch (Exception ex) { _log.LogError(ex, "Demande d'accès : échec de la notification à {Email}", email); }
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[EMAIL DEMANDE ACCES ERROR] : {ex.Message}");
-            }
+
+            try { await _emailService.SendEmailAsync(demande.Email, sujetProspect, corpsProspect); }
+            catch (Exception ex) { _log.LogError(ex, "Demande d'accès : échec de l'accusé de réception à {Email}", demande.Email); }
         });
 
         return Ok(new { message = "Votre demande d'accès a été soumise avec succès." });
@@ -169,5 +179,66 @@ public class DemandesAccesController : ControllerBase
 
             return Ok(new { message = "La demande d'accès a été rejetée." });
         }
+    }
+
+    /// <summary>
+    /// Adresses à prévenir d'une nouvelle demande : « Notifications:EmailsAdmin » (séparées par des virgules
+    /// ou des points-virgules) et les comptes SuperAdmin actifs.
+    /// </summary>
+    private async Task<List<string>> ObtenirEmailsAdministrateursAsync()
+    {
+        var configurees = (_config["Notifications:EmailsAdmin"] ?? "")
+            .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        var superAdmins = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Where(u => u.Role == RoleUtilisateur.SuperAdmin && u.EstActif && !u.IsDeleted)
+            .Select(u => u.Email)
+            .ToListAsync();
+
+        return configurees.Concat(superAdmins)
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Select(e => e.Trim().ToLowerInvariant())
+            .Distinct()
+            .ToList();
+    }
+
+    private static string H(string? valeur) => System.Net.WebUtility.HtmlEncode(valeur ?? "");
+
+    private static (string Sujet, string Html) MailNouvelleDemande(DemandeAcces d, string pays, string urlTraitement)
+    {
+        var message = string.IsNullOrWhiteSpace(d.Message) ? "<i>Aucun message</i>" : H(d.Message).Replace("\n", "<br>");
+        var html = $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
+              <h2 style="color:#0f766e;margin-bottom:4px">Nouvelle demande d'accès</h2>
+              <p style="margin-top:0;color:#6b7280">Reçue le {d.DateDemande:dd/MM/yyyy à HH:mm} (UTC)</p>
+              <table style="width:100%;border-collapse:collapse;font-size:14px">
+                <tr><td style="padding:6px 0;color:#6b7280;width:120px">Entreprise</td><td style="padding:6px 0"><b>{H(d.NomEntreprise)}</b></td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280">Contact</td><td style="padding:6px 0">{H(d.PrenomContact)} {H(d.NomContact)}</td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280">E-mail</td><td style="padding:6px 0"><a href="mailto:{H(d.Email)}">{H(d.Email)}</a></td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280">Téléphone</td><td style="padding:6px 0"><a href="tel:{H(d.Telephone)}">{H(d.Telephone)}</a></td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280">Pays</td><td style="padding:6px 0">{H(pays)}</td></tr>
+                <tr><td style="padding:6px 0;color:#6b7280;vertical-align:top">Message</td><td style="padding:6px 0">{message}</td></tr>
+              </table>
+              <p style="margin:24px 0">
+                <a href="{H(urlTraitement)}" style="background:#0f766e;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">Examiner la demande</a>
+              </p>
+              <p style="font-size:12px;color:#9ca3af">Vous recevez cet e-mail en tant qu'administrateur de la plateforme Finama.</p>
+            </div>
+            """;
+        return ($"Nouvelle demande d'accès : {d.NomEntreprise}", html);
+    }
+
+    private static (string Sujet, string Html) MailAccuseReception(DemandeAcces d)
+    {
+        var html = $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
+              <h2 style="color:#0f766e">Demande bien reçue</h2>
+              <p>Bonjour {H(d.PrenomContact)},</p>
+              <p>Nous avons bien reçu votre demande d'accès à Finama pour <b>{H(d.NomEntreprise)}</b>.</p>
+              <p>Notre équipe l'examine et vous recontacte très vite. Dès qu'elle sera validée, vous recevrez vos identifiants de connexion par e-mail.</p>
+              <p>À très bientôt,<br>L'équipe Finama</p>
+            </div>
+            """;
+        return ("Votre demande d'accès à Finama a bien été reçue", html);
     }
 }

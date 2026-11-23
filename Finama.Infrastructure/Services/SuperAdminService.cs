@@ -20,6 +20,10 @@ public interface ISuperAdminService
     Task ChangerStatutTenantAsync(Guid tenantId, bool actif);
     Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request);
 
+    // Relance des inscrits qui ne se sont jamais connectés
+    Task<List<ProspectARelancerDto>> ObtenirProspectsARelancerAsync();
+    Task RelancerProspectAsync(Guid tenantId);
+
     // Utilisateurs
     Task<List<UtilisateurAdminDto>> ObtenirUtilisateursTenantAsync(Guid tenantId);
     Task ChangerStatutUtilisateurAsync(Guid utilisateurId, bool actif);
@@ -34,11 +38,145 @@ public class SuperAdminService : ISuperAdminService
 {
     private readonly AppDbContext _db;
     private readonly IEmailService _emailService;
+    private readonly Microsoft.Extensions.Configuration.IConfiguration _config;
 
-    public SuperAdminService(AppDbContext db, IEmailService emailService)
+    /// <summary>Délai minimal entre deux relances d'une même entreprise.</summary>
+    private static readonly TimeSpan DelaiEntreRelances = TimeSpan.FromHours(24);
+    private const string PrefixeRelance = "relance:";
+
+    public SuperAdminService(AppDbContext db, IEmailService emailService, Microsoft.Extensions.Configuration.IConfiguration config)
     {
         _db = db;
         _emailService = emailService;
+        _config = config;
+    }
+
+    // ===== Relance des inscrits qui ne se sont jamais connectés =====
+
+    public async Task<List<ProspectARelancerDto>> ObtenirProspectsARelancerAsync()
+    {
+        // Entreprises actives ayant au moins un utilisateur, dont aucun ne s'est jamais connecté
+        var tenants = await _db.Tenants.IgnoreQueryFilters()
+            .Where(t => !t.IsDeleted && t.EstActif)
+            .Where(t => _db.Utilisateurs.IgnoreQueryFilters().Any(u => u.TenantId == t.Id && !u.IsDeleted))
+            .Where(t => !_db.Utilisateurs.IgnoreQueryFilters().Any(u => u.TenantId == t.Id && !u.IsDeleted && u.DerniereConnexionAt != null))
+            .Select(t => new
+            {
+                t.Id, t.Nom, t.Email, t.Telephone, t.DateCreation, t.AbonnementExpireAt,
+                Admin = _db.Utilisateurs.IgnoreQueryFilters()
+                    .Where(u => u.TenantId == t.Id && !u.IsDeleted && u.Role == RoleUtilisateur.AdminTenant)
+                    .OrderBy(u => u.CreatedAt)
+                    .Select(u => new { u.Prenom, u.Nom, u.Email })
+                    .FirstOrDefault()
+            })
+            .ToListAsync();
+
+        if (tenants.Count == 0) return new();
+
+        var emails = tenants.Select(t => (t.Admin != null ? t.Admin.Email : t.Email).ToLower()).ToList();
+        var telephones = await _db.DemandesAcces.IgnoreQueryFilters()
+            .Where(d => emails.Contains(d.Email.ToLower()))
+            .OrderByDescending(d => d.DateDemande)
+            .Select(d => new { Email = d.Email.ToLower(), d.Telephone })
+            .ToListAsync();
+
+        var relances = await _db.Set<NotificationEnvoyee>().IgnoreQueryFilters()
+            .Where(n => n.TenantId == null && n.Cle.StartsWith(PrefixeRelance))
+            .Select(n => new { n.Cle, n.DateEnvoi })
+            .ToListAsync();
+
+        return tenants.Select(t =>
+        {
+            var email = t.Admin != null ? t.Admin.Email : t.Email;
+            var prefixe = $"{PrefixeRelance}{t.Id}:";
+            var siennes = relances.Where(r => r.Cle.StartsWith(prefixe)).ToList();
+            return new ProspectARelancerDto(
+                t.Id, t.Nom,
+                t.Admin is null ? "" : $"{t.Admin.Prenom} {t.Admin.Nom}".Trim(),
+                email,
+                t.Telephone ?? telephones.FirstOrDefault(x => x.Email == email.ToLower())?.Telephone,
+                t.DateCreation, t.AbonnementExpireAt,
+                siennes.Count,
+                siennes.Count == 0 ? null : siennes.Max(r => r.DateEnvoi));
+        })
+        .OrderBy(p => p.NbRelances).ThenByDescending(p => p.DateInscription)
+        .ToList();
+    }
+
+    /// <summary>
+    /// Envoie un e-mail de relance à l'administrateur d'une entreprise qui ne s'est jamais connecté.
+    /// Comme il n'a jamais ouvert de session, un nouveau mot de passe temporaire est joint :
+    /// il n'a pas besoin de retrouver le premier e-mail.
+    /// </summary>
+    public async Task RelancerProspectAsync(Guid tenantId)
+    {
+        var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId && !t.IsDeleted)
+            ?? throw new KeyNotFoundException("Entreprise introuvable.");
+
+        if (await _db.Utilisateurs.IgnoreQueryFilters().AnyAsync(u => u.TenantId == tenantId && !u.IsDeleted && u.DerniereConnexionAt != null))
+            throw new InvalidOperationException($"{tenant.Nom} s'est déjà connecté à Finama : la relance n'est plus nécessaire.");
+
+        var admin = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId && !u.IsDeleted && u.EstActif && u.Role == RoleUtilisateur.AdminTenant)
+            .OrderBy(u => u.CreatedAt)
+            .FirstOrDefaultAsync()
+            ?? throw new InvalidOperationException("Cette entreprise n'a aucun administrateur actif à relancer.");
+
+        var prefixe = $"{PrefixeRelance}{tenantId}:";
+        var derniere = await _db.Set<NotificationEnvoyee>().IgnoreQueryFilters()
+            .Where(n => n.TenantId == null && n.Cle.StartsWith(prefixe))
+            .OrderByDescending(n => n.DateEnvoi)
+            .Select(n => (DateTime?)n.DateEnvoi)
+            .FirstOrDefaultAsync();
+        if (derniere is not null && DateTime.UtcNow - derniere.Value < DelaiEntreRelances)
+            throw new InvalidOperationException(
+                $"{tenant.Nom} a déjà été relancé il y a moins de 24 h. Attendez avant d'envoyer une nouvelle relance.");
+
+        string motDePasseTemp = "Finama@" + RandomNumberGenerator.GetInt32(100000, 999999);
+        var urlConnexion = $"{(_config["App:UrlWeb"] ?? "https://app.finamaweb.com").TrimEnd('/')}/connexion";
+
+        // L'e-mail part d'abord : s'il échoue, rien n'est modifié et l'ancien mot de passe reste valable.
+        await _emailService.SendEmailAsync(admin.Email, $"{admin.Prenom}, votre compte Finama vous attend",
+            MailRelance(admin.Prenom, tenant.Nom, admin.Email, motDePasseTemp, urlConnexion, tenant.AbonnementExpireAt));
+
+        admin.MotDePasseHash = BCrypt.Net.BCrypt.HashPassword(motDePasseTemp);
+        admin.DoitChangerMotDePasse = true;
+        admin.OtpCode = null;
+        admin.OtpExpireAt = null;
+        _db.Set<NotificationEnvoyee>().Add(new NotificationEnvoyee
+        {
+            TenantId = null,
+            Cle = $"{prefixe}{DateTime.UtcNow:yyyyMMddHHmmss}",
+            DateEnvoi = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+    }
+
+    private static string MailRelance(string prenom, string entreprise, string email, string motDePasse, string urlConnexion, DateTime? finEssai)
+    {
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var essai = finEssai is { } fin && fin > DateTime.UtcNow
+            ? $"<p>Votre essai gratuit court jusqu'au <b>{fin:dd/MM/yyyy}</b> : profitez-en pour tout tester.</p>"
+            : "";
+        return $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
+              <h2 style="color:#0f766e">Votre compte Finama est prêt</h2>
+              <p>Bonjour {H(prenom)},</p>
+              <p>Le compte de <b>{H(entreprise)}</b> est actif, mais vous ne vous êtes pas encore connecté.
+                 En quelques minutes, ajoutez vos articles, suivez votre stock et encaissez vos premières ventes.</p>
+              {essai}
+              <p>Voici vos identifiants :</p>
+              <table style="font-size:14px;border-collapse:collapse">
+                <tr><td style="padding:4px 12px 4px 0;color:#6b7280">E-mail</td><td><b>{H(email)}</b></td></tr>
+                <tr><td style="padding:4px 12px 4px 0;color:#6b7280">Mot de passe temporaire</td><td><b>{H(motDePasse)}</b></td></tr>
+              </table>
+              <p style="margin:24px 0">
+                <a href="{H(urlConnexion)}" style="background:#0f766e;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">Me connecter à Finama</a>
+              </p>
+              <p style="font-size:13px;color:#6b7280">Vous choisirez votre propre mot de passe à la première connexion.</p>
+              <p>À très vite,<br>L'équipe Finama</p>
+            </div>
+            """;
     }
 
     public async Task<List<DemandeAccesResponseDto>> ObtenirDemandesAccesAsync()
