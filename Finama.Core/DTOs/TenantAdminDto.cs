@@ -39,6 +39,17 @@ public record ProspectARelancerDto(
     DateTime DateInscription, DateTime? AbonnementExpireAt, int NbRelances, DateTime? DerniereRelance);
 
 /// <summary>
+/// Activité d'une entreprise cliente. Statut : « Actif » (activité ≤ 7 j), « ASurveiller » (8 à 14 j),
+/// « Inactif » (&gt; 14 j), « JamaisConnecte ».
+/// </summary>
+public record ActiviteClientDto(
+    Guid TenantId, string Entreprise, string Contact, string Email, string? Telephone,
+    string Plan, DateTime? AbonnementExpireAt, DateTime DateInscription,
+    DateTime? DerniereConnexion, DateTime? DerniereActivite, int? JoursSansActivite,
+    int Ventes30j, decimal ChiffreAffaires30j, int Ecritures30j,
+    string Statut, int NbRelances, DateTime? DerniereRelance);
+
+/// <summary>
 /// Activation / prolongation d'un abonnement. Si Montant &gt; 0, le paiement est enregistré
 /// et un reçu est envoyé par e-mail à l'entreprise.
 /// </summary>
