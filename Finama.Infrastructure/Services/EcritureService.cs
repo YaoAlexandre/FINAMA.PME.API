@@ -92,7 +92,6 @@ public class EcritureService : IEcritureService
         var items = await query
             .Include(e => e.Lignes).ThenInclude(l => l.Compte)
             .Include(e => e.Lignes).ThenInclude(l => l.Tiers)
-            .Include(e => e.Utilisateur)
             .OrderByDescending(e => e.DateEcriture)
             .ThenByDescending(e => e.CreatedAt)
             .Skip((page - 1) * pageSize)
@@ -100,8 +99,9 @@ public class EcritureService : IEcritureService
             .AsSplitQuery()
             .ToListAsync();
 
+        var auteurs = await NomsAuteursAsync(items.Select(e => e.UtilisateurId));
         return new PagedResult<EcritureDto>(
-            Items: items.Select(MapToDto).ToList(),
+            Items: items.Select(e => MapToDto(e, auteurs)).ToList(),
             Page: page,
             PageSize: pageSize,
             TotalItems: total,
@@ -115,11 +115,10 @@ public class EcritureService : IEcritureService
             .AsNoTracking()
             .Include(e => e.Lignes).ThenInclude(l => l.Compte)
             .Include(e => e.Lignes).ThenInclude(l => l.Tiers)
-            .Include(e => e.Utilisateur)
             .FirstOrDefaultAsync(e => e.Id == id)
             ?? throw new KeyNotFoundException("Écriture comptable introuvable.");
 
-        return MapToDto(ecriture);
+        return MapToDto(ecriture, await NomsAuteursAsync([ecriture.UtilisateurId]));
     }
 
     // ─── Valider ──────────────────────────────────────────────────────────────
@@ -307,7 +306,19 @@ public class EcritureService : IEcritureService
         return $"{journal}-{annee}-{numero:D6}";
     }
 
-    private static EcritureDto MapToDto(EcritureComptable e)
+    /// <summary>
+    /// Noms des auteurs, chargés sans le filtre d'entreprise : une écriture passée par le support (SuperAdmin)
+    /// a un auteur d'une autre entreprise. Une jointure (Include) la ferait disparaître des listes.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> NomsAuteursAsync(IEnumerable<Guid> ids)
+    {
+        var liste = ids.Distinct().ToList();
+        return await _db.Utilisateurs.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => liste.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => $"{u.Prenom} {u.Nom}".Trim());
+    }
+
+    private static EcritureDto MapToDto(EcritureComptable e, IReadOnlyDictionary<Guid, string> auteurs)
     {
         var lignes = e.Lignes.Where(l => !l.IsDeleted).ToList();
 
@@ -322,7 +333,7 @@ public class EcritureService : IEcritureService
             TotalDebit: lignes.Sum(l => l.Debit),
             TotalCredit: lignes.Sum(l => l.Credit),
             EstEquilibree: lignes.Sum(l => l.Debit) == lignes.Sum(l => l.Credit),
-            UtilisateurNom: $"{e.Utilisateur?.Prenom} {e.Utilisateur?.Nom}".Trim(),
+            UtilisateurNom: auteurs.GetValueOrDefault(e.UtilisateurId, ""),
             CreatedAt: e.CreatedAt,
             Lignes: lignes.Select(l => new LigneEcritureDto(
                 Id: l.Id,
