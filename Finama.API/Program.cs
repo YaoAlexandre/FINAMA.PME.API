@@ -95,6 +95,7 @@ builder.Services.AddFinamaCommerce(builder.Configuration);
 builder.Services.AddHostedService<AlertesPlateformeService>();
 builder.Services.AddHostedService<RappelsAbonnementService>();
 builder.Services.AddScoped<IActiviteClientsService, ActiviteClientsService>();
+builder.Services.AddScoped<IEtatsFinanciersService, EtatsFinanciersService>();
 builder.Services.AddScoped<ILiaisonComptableService, LiaisonComptableService>();
 builder.Services.AddScoped<IValidator<CreerEcritureRequest>, CreerEcritureValidator>();
 

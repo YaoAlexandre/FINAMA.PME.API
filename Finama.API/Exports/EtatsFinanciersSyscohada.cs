@@ -136,19 +136,28 @@ public static class EtatsFinanciersSyscohada
     {
         decimal P(params string[] p) => SoldeNetCrediteur(balance, p);   // produit (+)
         decimal C(params string[] p) => -SoldeNetDebiteur(balance, p);   // charge (−)
+        // Même calcul en écartant des sous-comptes (ex. 603 sans 6032 / 6033)
+        decimal PSauf(string[] p, string[] sauf) => Comptes(balance, p).Where(x => !sauf.Any(x.Numero.StartsWith)).Sum(x => x.SoldeFinalCredit - x.SoldeFinalDebit);
+        decimal CSauf(string[] p, string[] sauf) => -Comptes(balance, p).Where(x => !sauf.Any(x.Numero.StartsWith)).Sum(x => x.SoldeFinalDebit - x.SoldeFinalCredit);
+
+        // Rabais, remises et ristournes (609 obtenus, 709 accordés) : rattachés à la ligne de leur sous-compte ;
+        // sans détail (609, 709 seuls), aux marchandises, cas le plus courant des PME.
+        string[] rabaisAchatsDetail = ["6092", "6093", "6094", "6095", "6096", "6098"];
+        string[] rabaisVentesDetail = ["7092", "7093", "7094", "7095", "7096", "7097", "7098"];
 
         var l = new List<LigneResultat>();
         void Ajout(string r, string lib, decimal m) => l.Add(new(r, lib, m, false));
         void Solde(string r, string lib, decimal m) => l.Add(new(r, lib, m, true));
 
-        var ta = P("701"); Ajout("TA", "Ventes de marchandises", ta);
-        var ra = C("601"); Ajout("RA", "Achats de marchandises", ra);
-        var rb = C("6031"); Ajout("RB", "Variation de stocks de marchandises", rb);
+        var ta = P("701") + PSauf(["709"], rabaisVentesDetail); Ajout("TA", "Ventes de marchandises", ta);
+        var ra = C("601") + CSauf(["609"], rabaisAchatsDetail); Ajout("RA", "Achats de marchandises", ra);
+        // 6031, ou 603 si le plan n'a pas de sous-comptes
+        var rb = CSauf(["603"], ["6032", "6033"]); Ajout("RB", "Variation de stocks de marchandises", rb);
         var xa = ta + ra + rb; Solde("XA", "MARGE COMMERCIALE", xa);
 
-        var tb = P("702", "703", "704"); Ajout("TB", "Ventes de produits fabriqués", tb);
-        var tc = P("705", "706"); Ajout("TC", "Travaux, services vendus", tc);
-        var td = P("707"); Ajout("TD", "Produits accessoires", td);
+        var tb = P("702", "703", "704", "7092", "7093", "7094"); Ajout("TB", "Ventes de produits fabriqués", tb);
+        var tc = P("705", "706", "7095", "7096"); Ajout("TC", "Travaux, services vendus", tc);
+        var td = P("707", "7097", "7098"); Ajout("TD", "Produits accessoires", td);
         var xb = ta + tb + tc + td; Solde("XB", "CHIFFRE D'AFFAIRES", xb);
 
         var te = P("73"); Ajout("TE", "Production stockée (ou déstockage)", te);
@@ -156,9 +165,9 @@ public static class EtatsFinanciersSyscohada
         var tg = P("71"); Ajout("TG", "Subventions d'exploitation", tg);
         var th = P("75"); Ajout("TH", "Autres produits", th);
         var ti = P("781"); Ajout("TI", "Transferts de charges d'exploitation", ti);
-        var rc = C("602"); Ajout("RC", "Achats de matières premières et fournitures liées", rc);
+        var rc = C("602", "6092"); Ajout("RC", "Achats de matières premières et fournitures liées", rc);
         var rd = C("6032"); Ajout("RD", "Variation de stocks de matières premières", rd);
-        var re = C("604", "605", "608"); Ajout("RE", "Autres achats", re);
+        var re = C("604", "605", "608", "6093", "6094", "6095", "6096", "6098"); Ajout("RE", "Autres achats", re);
         var rf = C("6033"); Ajout("RF", "Variation de stocks d'autres approvisionnements", rf);
         var rg = C("61"); Ajout("RG", "Transports", rg);
         var rh = C("62", "63"); Ajout("RH", "Services extérieurs", rh);

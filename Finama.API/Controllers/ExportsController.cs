@@ -157,69 +157,92 @@ public class ExportsController : ControllerBase
         return Fichier(xl, $"Journal_{(string.IsNullOrWhiteSpace(journal) ? "General" : journal.ToUpper())}_{exercice.Annee}");
     }
 
-    /// <summary>Bilan actif / passif et compte de résultat SYSCOHADA (3 feuilles + contrôle d'équilibre).</summary>
+    /// <summary>
+    /// États financiers SYSCOHADA avec la colonne N-1 : bilan actif, bilan passif, compte de résultat,
+    /// tableau des flux de trésorerie et contrôles de cohérence (mêmes chiffres que l'écran « États financiers »).
+    /// </summary>
     [HttpGet("etats-financiers")]
     [Authorize(Policy = Policies.LectureSeule)]
-    public async Task<IActionResult> EtatsFinanciers([FromQuery] Guid? exerciceId, [FromQuery] string? format = null)
+    public async Task<IActionResult> EtatsFinanciers([FromQuery] Guid? exerciceId,
+        [FromServices] Finama.API.Services.IEtatsFinanciersService etats, [FromQuery] string? format = null)
     {
         var exercice = await ExerciceAsync(exerciceId);
-        var balance = (await _reporting.GetBalanceAsync(new FiltreBalanceQuery(exercice.Id))).Lignes;
+        var e = await etats.ObtenirAsync(exercice.Id);
+        var avecN1 = e.LibelleN1 is not null;
+        var colN = exercice.Annee.ToString();
         var periode = $"Exercice {exercice.Annee} (du {exercice.DateDebut:dd/MM/yyyy} au {exercice.DateFin:dd/MM/yyyy}){(exercice.EstCloture ? "" : " · exercice non clôturé")}";
+
+        // Colonnes N et, s'il y a lieu, N-1
+        List<ColonneExcel> Colonnes(params ColonneExcel[] debut)
+        {
+            var c = debut.ToList();
+            c.Add(new($"Net {colN}", 16, FormatColonne.Montant));
+            if (avecN1) c.Add(new($"Net {e.LibelleN1}", 16, FormatColonne.Montant));
+            return c;
+        }
+        object?[] Valeurs(object?[] debut, decimal? n, decimal? n1) => avecN1 ? [.. debut, n, n1] : [.. debut, n];
 
         using var xl = await EditionAsync(format);
 
         // ── Bilan actif ──
-        var actif = EtatsFinanciersSyscohada.Actif(balance);
-        var fa = xl.AjouterFeuille("Bilan actif", "Bilan — Actif", periode,
-        [
-            new("Réf.", 6), new("Rubrique", 52),
-            new("Brut", 16, FormatColonne.Montant), new("Amort. / Dépréc.", 16, FormatColonne.Montant), new("Net", 16, FormatColonne.Montant),
-        ]);
-        foreach (var (section, lignes) in actif)
+        var fa = xl.AjouterFeuille("Bilan actif", "Bilan — Actif", periode, Colonnes(
+            new("Réf.", 6), new("Rubrique", 48), new("Brut", 16, FormatColonne.Montant), new("Amort. / Dépréc.", 16, FormatColonne.Montant)));
+        foreach (var s in e.Actif)
         {
-            fa.AjouterSection(section);
-            foreach (var l in lignes) fa.AjouterLigne(l.Ref, l.Libelle, l.Brut, l.AmortDeprec, l.Net);
-            fa.AjouterLigneTotal(null, $"Total {section.ToLower()}", lignes.Sum(x => x.Brut), lignes.Sum(x => x.AmortDeprec), lignes.Sum(x => x.Net));
+            fa.AjouterSection(s.Titre);
+            foreach (var l in s.Lignes) fa.AjouterLigne(Valeurs([l.Ref, l.Libelle, l.Brut, l.AmortDeprec], l.Net, l.NetN1));
+            fa.AjouterLigneTotal(Valeurs([null, $"Total {s.Titre.ToLower()}", s.TotalBrut, s.TotalAmortDeprec], s.TotalNet, s.TotalNetN1));
         }
-        var totalActif = actif.SelectMany(a => a.Lignes).Sum(l => l.Net);
-        fa.AjouterLigneTotal("BZ", "TOTAL GÉNÉRAL ACTIF", actif.SelectMany(a => a.Lignes).Sum(l => l.Brut),
-                             actif.SelectMany(a => a.Lignes).Sum(l => l.AmortDeprec), totalActif);
+        fa.AjouterLigneTotal(Valeurs(["BZ", "TOTAL GÉNÉRAL ACTIF", e.Actif.Sum(s => s.TotalBrut), e.Actif.Sum(s => s.TotalAmortDeprec)],
+            e.TotalActif, e.TotalActifN1));
         fa.Terminer(filtres: false);
 
         // ── Bilan passif ──
-        var passif = EtatsFinanciersSyscohada.Passif(balance);
-        var fp = xl.AjouterFeuille("Bilan passif", "Bilan — Passif", periode,
-        [
-            new("Réf.", 6), new("Rubrique", 60), new("Net", 18, FormatColonne.Montant),
-        ]);
-        foreach (var (section, lignes) in passif)
+        var fp = xl.AjouterFeuille("Bilan passif", "Bilan — Passif", periode, Colonnes(new("Réf.", 6), new("Rubrique", 60)));
+        foreach (var s in e.Passif)
         {
-            fp.AjouterSection(section);
-            foreach (var l in lignes) fp.AjouterLigne(l.Ref, l.Libelle, l.Montant);
-            fp.AjouterLigneTotal(null, $"Total {section.ToLower()}", lignes.Sum(x => x.Montant));
+            fp.AjouterSection(s.Titre);
+            foreach (var l in s.Lignes) fp.AjouterLigne(Valeurs([l.Ref, l.Libelle], l.Montant, l.MontantN1));
+            fp.AjouterLigneTotal(Valeurs([null, $"Total {s.Titre.ToLower()}"], s.Total, s.TotalN1));
         }
-        var totalPassif = passif.SelectMany(p => p.Lignes).Sum(l => l.Montant);
-        fp.AjouterLigneTotal("DZ", "TOTAL GÉNÉRAL PASSIF", totalPassif);
-
-        var ecart = totalActif - totalPassif;
-        fp.AjouterNote(ecart == 0
+        fp.AjouterLigneTotal(Valeurs(["DZ", "TOTAL GÉNÉRAL PASSIF"], e.TotalPassif, e.TotalPassifN1));
+        fp.AjouterNote(e.TotalActif == e.TotalPassif
             ? "✓ Bilan équilibré : total actif = total passif."
-            : $"⚠ Écart actif − passif : {ecart:N0}. Un ou plusieurs comptes ne sont rattachés à aucune rubrique : vérifiez la balance avec votre expert-comptable.");
+            : $"⚠ Écart actif − passif : {e.TotalActif - e.TotalPassif:N0}. Voyez la feuille « Contrôles ».");
         fp.Terminer(filtres: false);
 
-        // ── Compte de résultat ──
-        var cr = EtatsFinanciersSyscohada.CompteDeResultat(balance);
-        var fr = xl.AjouterFeuille("Compte de résultat", "Compte de résultat", periode,
-        [
-            new("Réf.", 6), new("Libellé", 60), new("Montant", 18, FormatColonne.Montant),
-        ]);
-        foreach (var l in cr)
+        // ── Compte de résultat et flux de trésorerie : mêmes colonnes ──
+        void Etat(string nom, string titre, List<LigneEtatDto> lignes, string note)
         {
-            if (l.EstSolde) fr.AjouterLigneTotal(l.Ref, l.Libelle, l.Montant);
-            else fr.AjouterLigne(l.Ref, l.Libelle, l.Montant);
+            // Colonne N-1 seulement si l'exercice précédent existe dans Finama (un simple report à nouveau ne donne pas de résultat N-1)
+            var avecPrecedent = lignes.Any(l => l.MontantN1 is not null);
+            var colonnes = new List<ColonneExcel> { new("Réf.", 6), new("Libellé", 64), new(colN, 18, FormatColonne.Montant) };
+            if (avecPrecedent) colonnes.Add(new((exercice.Annee - 1).ToString(), 18, FormatColonne.Montant));
+            object?[] V(LigneEtatDto l) => avecPrecedent ? [l.Ref, l.Libelle, l.Montant, l.MontantN1] : [l.Ref, l.Libelle, l.Montant];
+
+            var f = xl.AjouterFeuille(nom, titre, periode, colonnes);
+            foreach (var l in lignes)
+            {
+                if (l.Type == "titre") f.AjouterSection(l.Libelle);
+                else if (l.Type == "solde") f.AjouterLigneTotal(V(l));
+                else f.AjouterLigne(V(l));
+            }
+            f.AjouterNote(note);
+            f.Terminer(filtres: false);
         }
-        fr.AjouterNote("Produits en positif, charges en négatif. Présentation SYSCOHADA révisé (système normal), calculée par préfixe de compte : à faire valider avant tout dépôt officiel.");
-        fr.Terminer(filtres: false);
+
+        Etat("Compte de résultat", "Compte de résultat", e.CompteResultat,
+            "Produits en positif, charges en négatif. Présentation SYSCOHADA révisé (système normal), calculée par préfixe de compte : à faire valider avant tout dépôt officiel.");
+        Etat("Flux de trésorerie", "Tableau des flux de trésorerie", e.FluxTresorerie,
+            "Méthode indirecte à partir de la capacité d'autofinancement globale (CAFG). Encaissements en positif, décaissements en négatif.");
+
+        // ── Contrôles ──
+        var fc = xl.AjouterFeuille("Contrôles", "Contrôles de cohérence", periode,
+            [new("Résultat", 12), new("Contrôle", 52), new("Détail", 80)]);
+        foreach (var c in e.Controles)
+            fc.AjouterLigne(c.Niveau switch { "ok" => "✓ OK", "erreur" => "✗ Erreur", "attention" => "⚠ À vérifier", _ => "ℹ Info" },
+                c.Libelle, c.Detail);
+        fc.Terminer(filtres: false);
 
         return Fichier(xl, $"EtatsFinanciers_SYSCOHADA_{exercice.Annee}");
     }
