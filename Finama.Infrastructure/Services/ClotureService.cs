@@ -19,8 +19,9 @@ public interface IClotureService
 /// </summary>
 public class ClotureService : IClotureService
 {
-    private const string CompteBenefice = "131000";
-    private const string ComptePerte = "139000";
+    // Racines SYSCOHADA du résultat : le plan peut contenir le compte racine (131) ou un sous-compte (131000, 1311...)
+    private const string CompteBenefice = "131";
+    private const string ComptePerte = "139";
 
     private readonly AppDbContext _db;
 
@@ -75,8 +76,11 @@ public class ClotureService : IClotureService
         var resultatNet = -gestion.Sum(s => s.Solde);
 
         var numeroResultat = resultatNet >= 0 ? CompteBenefice : ComptePerte;
+        // Le compte le plus court qui commence par la racine (131 de préférence, sinon 131000, 1311...)
         var compteResultat = await _db.CompteComptables
-            .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Numero == numeroResultat)
+            .Where(c => c.TenantId == tenantId && c.Numero.StartsWith(numeroResultat))
+            .OrderBy(c => c.Numero.Length).ThenBy(c => c.Numero)
+            .FirstOrDefaultAsync()
             ?? throw new InvalidOperationException(
                 $"Compte réglementaire du résultat ({numeroResultat}) absent du plan comptable. Créez-le puis relancez la clôture.");
 
