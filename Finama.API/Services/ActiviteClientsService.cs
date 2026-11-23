@@ -17,6 +17,7 @@ public interface IActiviteClientsService
 {
     Task<List<ActiviteClientDto>> ObtenirActiviteAsync(CancellationToken ct = default);
     Task RelancerInactifAsync(Guid tenantId, CancellationToken ct = default);
+    Task<TableauDeBordSaasDto> ObtenirTableauDeBordAsync(CancellationToken ct = default);
 }
 
 public class ActiviteClientsService : IActiviteClientsService
@@ -154,6 +155,83 @@ public class ActiviteClientsService : IActiviteClientsService
             DateEnvoi = DateTime.UtcNow
         });
         await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<TableauDeBordSaasDto> ObtenirTableauDeBordAsync(CancellationToken ct = default)
+    {
+        var maintenant = DateTime.UtcNow;
+
+        // ── Inscriptions des 12 dernières semaines (semaines commençant le lundi) ──
+        var lundi = maintenant.Date.AddDays(-(((int)maintenant.DayOfWeek + 6) % 7));
+        var debut = lundi.AddDays(-7 * 11);
+        var datesDemandes = await _db.DemandesAcces.IgnoreQueryFilters()
+            .Where(d => d.DateDemande >= debut).Select(d => d.DateDemande).ToListAsync(ct);
+        var datesEntreprises = await _db.Tenants.IgnoreQueryFilters()
+            .Where(t => !t.IsDeleted && t.DateCreation >= debut).Select(t => t.DateCreation).ToListAsync(ct);
+        var semaines = Enumerable.Range(0, 12).Select(i =>
+        {
+            var d = debut.AddDays(7 * i);
+            var f = d.AddDays(7);
+            return new InscriptionsSemaineDto(d,
+                datesDemandes.Count(x => x >= d && x < f),
+                datesEntreprises.Count(x => x >= d && x < f));
+        }).ToList();
+
+        // ── Parc d'entreprises ──
+        var tenants = await _db.Tenants.IgnoreQueryFilters()
+            .Where(t => !t.IsDeleted)
+            .Select(t => new { t.Id, t.Nom, t.Email, t.Telephone, t.Plan, t.AbonnementExpireAt, t.EstActif, t.DateCreation })
+            .ToListAsync(ct);
+        var actives = tenants.Where(t => t.EstActif).ToList();
+        bool Valide(DateTime? fin) => fin is null || fin > maintenant;
+
+        // ── Conversion : essais terminés (inscrits depuis plus de 30 j) ayant payé au moins une fois ──
+        var payeurs = (await _db.PaiementsAbonnement.AsNoTracking().Select(p => p.TenantId).Distinct().ToListAsync(ct)).ToHashSet();
+        var essaisTermines = tenants.Where(t => t.DateCreation <= maintenant.AddDays(-AbonnementConstants.DureeEssaiJours)).ToList();
+
+        // ── Argent ──
+        var debutMois = new DateTime(maintenant.Year, maintenant.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var paiements = await _db.PaiementsAbonnement.AsNoTracking()
+            .Where(p => p.DatePaiement >= debutMois.AddMonths(-1) || p.PeriodeFin > maintenant)
+            .Select(p => new { p.DatePaiement, p.Montant, p.DureeJours, p.PeriodeDebut, p.PeriodeFin })
+            .ToListAsync(ct);
+        // Revenu mensuel estimé : chaque paiement en cours, ramené à 30 jours
+        var revenuMensuel = paiements
+            .Where(p => p.PeriodeDebut <= maintenant && p.PeriodeFin > maintenant && p.DureeJours > 0)
+            .Sum(p => p.Montant / p.DureeJours * 30);
+
+        // ── Activité ──
+        var activite = await ObtenirActiviteAsync(ct);
+
+        // ── Contacts pour les échéances ──
+        var echeancesTenants = actives
+            .Where(t => t.AbonnementExpireAt > maintenant && t.AbonnementExpireAt <= maintenant.AddDays(30))
+            .OrderBy(t => t.AbonnementExpireAt).ToList();
+        var contacts = activite.ToDictionary(a => a.TenantId);
+        var echeances = echeancesTenants.Select(t =>
+        {
+            contacts.TryGetValue(t.Id, out var c);
+            return new EcheanceDto(t.Id, t.Nom, t.Plan.ToString(), t.AbonnementExpireAt!.Value, c?.Email ?? t.Email, c?.Telephone ?? t.Telephone);
+        }).ToList();
+
+        return new TableauDeBordSaasDto(
+            DemandesEnAttente: await _db.DemandesAcces.IgnoreQueryFilters().CountAsync(d => d.Statut == StatutDemandeAcces.EnAttente, ct),
+            Entreprises: tenants.Count,
+            EnEssai: actives.Count(t => t.Plan == PlanAbonnement.Trial && Valide(t.AbonnementExpireAt)),
+            Payants: actives.Count(t => t.Plan != PlanAbonnement.Trial && Valide(t.AbonnementExpireAt)),
+            Expires: actives.Count(t => !Valide(t.AbonnementExpireAt)),
+            Suspendues: tenants.Count(t => !t.EstActif),
+            EssaisTermines: essaisTermines.Count,
+            EssaisConvertis: essaisTermines.Count(t => payeurs.Contains(t.Id)),
+            EncaisseMois: paiements.Where(p => p.DatePaiement >= debutMois).Sum(p => p.Montant),
+            EncaisseMoisPrecedent: paiements.Where(p => p.DatePaiement >= debutMois.AddMonths(-1) && p.DatePaiement < debutMois).Sum(p => p.Montant),
+            RevenuMensuelEstime: Math.Round(revenuMensuel, 0),
+            Actifs7Jours: activite.Count(a => a.Statut == "Actif"),
+            ASurveiller: activite.Count(a => a.Statut == "ASurveiller"),
+            Inactifs: activite.Count(a => a.Statut == "Inactif"),
+            JamaisConnectes: activite.Count(a => a.Statut == "JamaisConnecte"),
+            InscriptionsParSemaine: semaines,
+            Echeances30Jours: echeances);
     }
 
     private string MailInactif(string prenom, string entreprise, string urlConnexion)

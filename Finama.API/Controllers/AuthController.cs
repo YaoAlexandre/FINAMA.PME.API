@@ -40,6 +40,28 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Mot de passe oublié, étape 1 : envoie un code par e-mail si le compte existe.
+    /// Réponse identique dans tous les cas (pas d'énumération des comptes).
+    /// </summary>
+    [HttpPost("mot-de-passe-oublie")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Public)]
+    public async Task<IActionResult> MotDePasseOublie([FromBody] MotDePasseOublieRequest request)
+    {
+        await _authService.DemanderReinitialisationAsync(request);
+        return Ok(new { message = "Si un compte existe avec cette adresse, un code de réinitialisation vient d'y être envoyé." });
+    }
+
+    /// <summary>Mot de passe oublié, étape 2 : code reçu par e-mail + nouveau mot de passe.</summary>
+    [HttpPost("reinitialiser-mot-de-passe")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ReinitialiserMotDePasse([FromBody] ReinitialiserMotDePasseRequest request)
+    {
+        await _authService.ReinitialiserMotDePasseAsync(request);
+        return Ok(new { message = "Mot de passe modifié. Vous pouvez vous connecter avec votre nouveau mot de passe." });
+    }
+
+    /// <summary>
     /// Création directe d'un tenant : réservée au SuperAdmin.
     /// Le parcours public passe par POST /api/demandesacces/soumettre puis approbation.
     /// </summary>

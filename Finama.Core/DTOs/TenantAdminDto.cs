@@ -68,3 +68,18 @@ public record ResumePaiementsDto(
     decimal CeMois, int NbPaiementsCeMois, decimal MoisPrecedent, decimal DouzeDerniersMois,
     int ClientsPayants, int EssaisEnCours, int ExpirentSous30Jours, int Expires,
     List<MontantMensuelDto> ParMois);
+
+// ===== Tableau de bord SaaS (SuperAdmin) =====
+
+public record InscriptionsSemaineDto(DateTime DebutSemaine, int Demandes, int Entreprises);
+
+public record EcheanceDto(Guid TenantId, string Entreprise, string Plan, DateTime AbonnementExpireAt, string Email, string? Telephone);
+
+public record TableauDeBordSaasDto(
+    int DemandesEnAttente,
+    int Entreprises, int EnEssai, int Payants, int Expires, int Suspendues,
+    int EssaisTermines, int EssaisConvertis,
+    decimal EncaisseMois, decimal EncaisseMoisPrecedent, decimal RevenuMensuelEstime,
+    int Actifs7Jours, int ASurveiller, int Inactifs, int JamaisConnectes,
+    List<InscriptionsSemaineDto> InscriptionsParSemaine,
+    List<EcheanceDto> Echeances30Jours);

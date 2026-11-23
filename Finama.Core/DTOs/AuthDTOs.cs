@@ -39,6 +39,12 @@ public record RefreshTokenRequest(
 
 public record VerifyOtpRequest(string Email, string CodeOtp);
 
+/// <summary>Mot de passe oublié, étape 1 : envoi d'un code de réinitialisation par e-mail.</summary>
+public record MotDePasseOublieRequest(string Email);
+
+/// <summary>Mot de passe oublié, étape 2 : code reçu + nouveau mot de passe.</summary>
+public record ReinitialiserMotDePasseRequest(string Email, string Code, string NouveauMotDePasse);
+
 public class ChangerMotDePasseRequest
 {
     public string AncienMotDePasseOuCode { get; set; } = string.Empty;

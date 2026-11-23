@@ -20,6 +20,8 @@ public interface IAuthService
     Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request);
     Task LogoutAsync(Guid utilisateurId);
     Task<AuthResult> DefinirNouveauMotDePasseAsync(Guid utilisateurId, ChangerMotDePasseRequest request);
+    Task DemanderReinitialisationAsync(MotDePasseOublieRequest request);
+    Task ReinitialiserMotDePasseAsync(ReinitialiserMotDePasseRequest request);
 }
 
 public class AuthService : IAuthService
@@ -100,7 +102,8 @@ public class AuthService : IAuthService
         }
 
         // Anti-flood : un seul code toutes les 2 minutes
-        if (utilisateur.OtpExpireAt.HasValue &&
+        // (un code de réinitialisation en cours ne bloque pas la connexion : il est simplement remplacé)
+        if (utilisateur.OtpExpireAt.HasValue && utilisateur.OtpCode?.StartsWith(PrefixeCodeReinit) != true &&
             utilisateur.OtpExpireAt > DateTime.UtcNow.AddMinutes(OtpDureeMinutes - OtpDelaiRenvoiMinutes))
             throw new InvalidOperationException("Un code vient d'être envoyé. Patientez deux minutes avant d'en demander un nouveau.");
 
@@ -361,6 +364,118 @@ public class AuthService : IAuthService
         var resultat = AuthResult.Success("Mot de passe mis à jour avec succès.");
         resultat.Session = await EmettreTokensAsync(utilisateur, utilisateur.Tenant); // remplace l'ancienne session
         return resultat;
+    }
+
+    // ─── Mot de passe oublié ──────────────────────────────────────────────────
+    // Le code est rangé dans OtpCode avec le préfixe « R: » : il ne peut donc jamais servir
+    // de code de connexion (verify-otp compare le code saisi tel quel), et inversement.
+    private const string PrefixeCodeReinit = "R:";
+    private const int ReinitDureeMinutes = 15;
+
+    public async Task DemanderReinitialisationAsync(MotDePasseOublieRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email)) return;
+        var emailNormalise = request.Email.Trim().ToLowerInvariant();
+
+        var utilisateur = await _db.Utilisateurs.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif);
+
+        // Réponse identique que le compte existe ou non : pas d'énumération des adresses.
+        if (utilisateur is null)
+        {
+            _logger.LogInformation("Mot de passe oublié : compte inconnu ou inactif.");
+            return;
+        }
+
+        // Anti-flood : un code toutes les 2 minutes au plus (même règle que la connexion)
+        if (utilisateur.OtpExpireAt.HasValue &&
+            utilisateur.OtpExpireAt > DateTime.UtcNow.AddMinutes(ReinitDureeMinutes - OtpDelaiRenvoiMinutes) &&
+            utilisateur.OtpCode?.StartsWith(PrefixeCodeReinit) == true)
+            return;
+
+        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        utilisateur.OtpCode = PrefixeCodeReinit + code;
+        utilisateur.OtpExpireAt = DateTime.UtcNow.AddMinutes(ReinitDureeMinutes);
+        utilisateur.OtpTentatives = 0;
+        utilisateur.IsOtpValidated = false;
+        await _db.SaveChangesAsync();
+
+        var destinataire = utilisateur.Email;
+        var prenom = utilisateur.Prenom;
+        var userId = utilisateur.Id;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _emailService.SendEmailAsync(destinataire, $"[{code}] Réinitialisation de votre mot de passe Finama",
+                    MailCodeReinitialisation(prenom, code));
+            }
+            catch (Exception ex) { _logger.LogError(ex, "Échec d'envoi du code de réinitialisation pour {UserId}.", userId); }
+        });
+    }
+
+    public async Task ReinitialiserMotDePasseAsync(ReinitialiserMotDePasseRequest request)
+    {
+        const string Invalide = "Code incorrect ou expiré. Demandez un nouveau code.";
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Code))
+            throw new UnauthorizedAccessException(Invalide);
+
+        ValiderRobustesseMotDePasse(request.NouveauMotDePasse); // ArgumentException → 400
+
+        var emailNormalise = request.Email.Trim().ToLowerInvariant();
+        var utilisateur = await _db.Utilisateurs.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif)
+            ?? throw new UnauthorizedAccessException(Invalide);
+
+        if (utilisateur.OtpCode is null || !utilisateur.OtpCode.StartsWith(PrefixeCodeReinit)
+            || !utilisateur.OtpExpireAt.HasValue || utilisateur.OtpExpireAt < DateTime.UtcNow)
+            throw new UnauthorizedAccessException(Invalide);
+
+        if (utilisateur.OtpTentatives >= OtpTentativesMax)
+            throw new UnauthorizedAccessException("Trop de tentatives. Demandez un nouveau code.");
+
+        var codeOk = CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(utilisateur.OtpCode),
+            Encoding.UTF8.GetBytes(PrefixeCodeReinit + request.Code.Trim()));
+
+        if (!codeOk)
+        {
+            utilisateur.OtpTentatives++;
+            var restantes = OtpTentativesMax - utilisateur.OtpTentatives;
+            if (restantes <= 0) { utilisateur.OtpCode = null; utilisateur.OtpExpireAt = null; }
+            await _db.SaveChangesAsync();
+            throw new UnauthorizedAccessException(restantes > 0
+                ? $"Code incorrect. {restantes} tentative(s) restante(s)."
+                : "Trop de tentatives. Demandez un nouveau code.");
+        }
+
+        utilisateur.MotDePasseHash = BCrypt.Net.BCrypt.HashPassword(request.NouveauMotDePasse);
+        utilisateur.DoitChangerMotDePasse = false;
+        utilisateur.OtpCode = null;
+        utilisateur.OtpExpireAt = null;
+        utilisateur.OtpTentatives = 0;
+        // Déconnecte les autres sessions ouvertes avec l'ancien mot de passe
+        utilisateur.RefreshToken = null;
+        utilisateur.RefreshTokenExpireAt = null;
+        await _db.SaveChangesAsync();
+
+        _logger.LogInformation("Mot de passe réinitialisé par e-mail pour l'utilisateur {UserId}.", utilisateur.Id);
+    }
+
+    private static string MailCodeReinitialisation(string prenom, string code)
+    {
+        var p = System.Net.WebUtility.HtmlEncode(prenom ?? "");
+        return $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
+              <h2 style="color:#0f766e">Réinitialisation du mot de passe</h2>
+              <p>Bonjour {p},</p>
+              <p>Voici votre code pour choisir un nouveau mot de passe Finama :</p>
+              <p style="font-size:32px;font-weight:700;letter-spacing:8px;background:#f0fdfa;border-radius:8px;padding:14px;text-align:center;color:#0f766e">{code}</p>
+              <p>Ce code est valable <b>{ReinitDureeMinutes} minutes</b>.</p>
+              <p style="font-size:13px;color:#6b7280">Vous n'avez rien demandé ? Ignorez cet e-mail : votre mot de passe actuel reste valable.</p>
+              <p>L'équipe Finama</p>
+            </div>
+            """;
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────

@@ -18,6 +18,10 @@ public class ActiviteClientsController : ControllerBase
     public async Task<IActionResult> ObtenirActivite(CancellationToken ct)
         => Ok(await _activite.ObtenirActiviteAsync(ct));
 
+    [HttpGet("tableau-de-bord")]
+    public async Task<IActionResult> ObtenirTableauDeBord(CancellationToken ct)
+        => Ok(await _activite.ObtenirTableauDeBordAsync(ct));
+
     [HttpPost("tenants/{tenantId:guid}/relancer-inactif")]
     public async Task<IActionResult> RelancerInactif(Guid tenantId, CancellationToken ct)
     {
