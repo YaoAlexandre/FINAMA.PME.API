@@ -18,6 +18,22 @@ public class AbonnementPushConfiguration : IEntityTypeConfiguration<AbonnementPu
     }
 }
 
+public class PaiementAbonnementConfiguration : IEntityTypeConfiguration<PaiementAbonnement>
+{
+    public void Configure(EntityTypeBuilder<PaiementAbonnement> b)
+    {
+        b.ToTable("PaiementsAbonnement");
+        b.Property(x => x.Montant).HasPrecision(18, 2);
+        b.Property(x => x.Devise).HasMaxLength(10).IsRequired();
+        b.Property(x => x.Reference).HasMaxLength(100);
+        b.Property(x => x.Note).HasMaxLength(500);
+        b.Property(x => x.EnregistrePar).HasMaxLength(150);
+        b.HasOne(x => x.Tenant).WithMany().HasForeignKey(x => x.TenantId);
+        b.HasIndex(x => x.DatePaiement);
+        b.HasIndex(x => x.TenantId);
+    }
+}
+
 public class NotificationEnvoyeeConfiguration : IEntityTypeConfiguration<NotificationEnvoyee>
 {
     public void Configure(EntityTypeBuilder<NotificationEnvoyee> b)

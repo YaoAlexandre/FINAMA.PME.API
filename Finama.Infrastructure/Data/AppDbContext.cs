@@ -40,6 +40,7 @@ public class AppDbContext : DbContext
     public DbSet<ParametresComptables> ParametresComptables => Set<ParametresComptables>();
     public DbSet<ReglementFacture> ReglementsFacture => Set<ReglementFacture>();
     public DbSet<PieceComptabilisee> PiecesComptabilisees => Set<PieceComptabilisee>();
+    public DbSet<PaiementAbonnement> PaiementsAbonnement => Set<PaiementAbonnement>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

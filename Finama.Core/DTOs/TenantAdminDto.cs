@@ -38,4 +38,22 @@ public record ProspectARelancerDto(
     Guid TenantId, string Entreprise, string Contact, string Email, string? Telephone,
     DateTime DateInscription, DateTime? AbonnementExpireAt, int NbRelances, DateTime? DerniereRelance);
 
-public record ActiverAbonnementRequest(PlanAbonnement Plan, int DureeJours);
+/// <summary>
+/// Activation / prolongation d'un abonnement. Si Montant &gt; 0, le paiement est enregistré
+/// et un reçu est envoyé par e-mail à l'entreprise.
+/// </summary>
+public record ActiverAbonnementRequest(
+    PlanAbonnement Plan, int DureeJours,
+    decimal? Montant = null, ModePaiementAbonnement? Mode = null, string? Reference = null, string? Note = null);
+
+public record PaiementAbonnementDto(
+    Guid Id, Guid TenantId, string Entreprise, decimal Montant, string Devise, string Mode,
+    string? Reference, string? Note, string Plan, int DureeJours, DateTime DatePaiement,
+    DateTime PeriodeDebut, DateTime PeriodeFin, string? EnregistrePar);
+
+public record MontantMensuelDto(int Annee, int Mois, decimal Montant, int NbPaiements);
+
+public record ResumePaiementsDto(
+    decimal CeMois, int NbPaiementsCeMois, decimal MoisPrecedent, decimal DouzeDerniersMois,
+    int ClientsPayants, int EssaisEnCours, int ExpirentSous30Jours, int Expires,
+    List<MontantMensuelDto> ParMois);

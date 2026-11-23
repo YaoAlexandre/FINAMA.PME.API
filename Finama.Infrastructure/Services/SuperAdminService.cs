@@ -18,7 +18,12 @@ public interface ISuperAdminService
     // Entreprises
     Task<List<TenantAdminDto>> ObtenirTenantsAsync();
     Task ChangerStatutTenantAsync(Guid tenantId, bool actif);
-    Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request);
+    Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request, Guid? parId = null, string? parNom = null);
+
+    // Paiements d'abonnement
+    Task<List<PaiementAbonnementDto>> ObtenirPaiementsAsync(DateTime? du, DateTime? au, Guid? tenantId);
+    Task<ResumePaiementsDto> ObtenirResumePaiementsAsync();
+    Task AnnulerPaiementAsync(Guid paiementId);
 
     // Relance des inscrits qui ne se sont jamais connectés
     Task<List<ProspectARelancerDto>> ObtenirProspectsARelancerAsync();
@@ -359,7 +364,7 @@ public class SuperAdminService : ISuperAdminService
         await _db.SaveChangesAsync();
     }
 
-    public async Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request)
+    public async Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request, Guid? parId = null, string? parNom = null)
     {
         if (request.DureeJours <= 0)
             throw new InvalidOperationException("La durée doit être supérieure à 0.");
@@ -376,7 +381,148 @@ public class SuperAdminService : ISuperAdminService
         tenant.AbonnementExpireAt = depart.AddDays(request.DureeJours);
         tenant.EstActif = true;
 
+        PaiementAbonnement? paiement = null;
+        if (request.Montant is > 0)
+        {
+            paiement = new PaiementAbonnement
+            {
+                TenantId = tenant.Id,
+                Montant = request.Montant.Value,
+                Devise = string.IsNullOrWhiteSpace(tenant.DeviseBase) ? "XOF" : tenant.DeviseBase,
+                Mode = request.Mode ?? ModePaiementAbonnement.MobileMoney,
+                Reference = string.IsNullOrWhiteSpace(request.Reference) ? null : request.Reference.Trim(),
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+                Plan = request.Plan,
+                DureeJours = request.DureeJours,
+                DatePaiement = DateTime.UtcNow,
+                PeriodeDebut = depart,
+                PeriodeFin = tenant.AbonnementExpireAt.Value,
+                EnregistreParId = parId,
+                EnregistrePar = parNom
+            };
+            _db.PaiementsAbonnement.Add(paiement);
+        }
+
         await _db.SaveChangesAsync();
+
+        if (paiement is not null)
+        {
+            // Le reçu ne doit jamais faire échouer l'enregistrement du paiement
+            try { await EnvoyerRecuPaiementAsync(tenant, paiement); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[EMAIL WARNING] Reçu de paiement : {ex.Message}"); }
+        }
+    }
+
+    // ===== Paiements d'abonnement =====
+
+    public async Task<List<PaiementAbonnementDto>> ObtenirPaiementsAsync(DateTime? du, DateTime? au, Guid? tenantId)
+    {
+        var q = _db.PaiementsAbonnement.AsNoTracking();
+        if (du.HasValue) q = q.Where(p => p.DatePaiement >= du.Value);
+        if (au.HasValue) q = q.Where(p => p.DatePaiement < au.Value);
+        if (tenantId.HasValue) q = q.Where(p => p.TenantId == tenantId.Value);
+
+        var lignes = await q.OrderByDescending(p => p.DatePaiement)
+            .Select(p => new
+            {
+                p.Id, p.TenantId, Entreprise = p.Tenant.Nom, p.Montant, p.Devise, p.Mode, p.Reference, p.Note,
+                p.Plan, p.DureeJours, p.DatePaiement, p.PeriodeDebut, p.PeriodeFin, p.EnregistrePar
+            })
+            .ToListAsync();
+
+        return lignes.Select(p => new PaiementAbonnementDto(
+            p.Id, p.TenantId, p.Entreprise, p.Montant, p.Devise, LibelleMode(p.Mode), p.Reference, p.Note,
+            p.Plan.ToString(), p.DureeJours, p.DatePaiement, p.PeriodeDebut, p.PeriodeFin, p.EnregistrePar)).ToList();
+    }
+
+    public async Task<ResumePaiementsDto> ObtenirResumePaiementsAsync()
+    {
+        var maintenant = DateTime.UtcNow;
+        var debutMois = new DateTime(maintenant.Year, maintenant.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var debut12 = debutMois.AddMonths(-11);
+
+        var paiements = await _db.PaiementsAbonnement.AsNoTracking()
+            .Where(p => p.DatePaiement >= debut12)
+            .Select(p => new { p.DatePaiement, p.Montant })
+            .ToListAsync();
+
+        var parMois = Enumerable.Range(0, 12)
+            .Select(i => debut12.AddMonths(i))
+            .Select(m =>
+            {
+                var duMois = paiements.Where(p => p.DatePaiement.Year == m.Year && p.DatePaiement.Month == m.Month).ToList();
+                return new MontantMensuelDto(m.Year, m.Month, duMois.Sum(p => p.Montant), duMois.Count);
+            })
+            .ToList();
+
+        var tenants = await _db.Tenants.IgnoreQueryFilters()
+            .Where(t => !t.IsDeleted && t.EstActif)
+            .Select(t => new { t.Plan, t.AbonnementExpireAt })
+            .ToListAsync();
+
+        return new ResumePaiementsDto(
+            CeMois: parMois[^1].Montant,
+            NbPaiementsCeMois: parMois[^1].NbPaiements,
+            MoisPrecedent: parMois[^2].Montant,
+            DouzeDerniersMois: parMois.Sum(m => m.Montant),
+            ClientsPayants: tenants.Count(t => t.Plan != PlanAbonnement.Trial && t.AbonnementExpireAt > maintenant),
+            EssaisEnCours: tenants.Count(t => t.Plan == PlanAbonnement.Trial && t.AbonnementExpireAt > maintenant),
+            ExpirentSous30Jours: tenants.Count(t => t.AbonnementExpireAt > maintenant && t.AbonnementExpireAt <= maintenant.AddDays(30)),
+            Expires: tenants.Count(t => t.AbonnementExpireAt != null && t.AbonnementExpireAt <= maintenant),
+            ParMois: parMois);
+    }
+
+    /// <summary>Annule une saisie erronée. L'échéance de l'abonnement n'est pas modifiée.</summary>
+    public async Task AnnulerPaiementAsync(Guid paiementId)
+    {
+        var paiement = await _db.PaiementsAbonnement.FirstOrDefaultAsync(p => p.Id == paiementId)
+            ?? throw new KeyNotFoundException("Paiement introuvable.");
+        paiement.IsDeleted = true;
+        paiement.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+    }
+
+    public static string LibelleMode(ModePaiementAbonnement mode) => mode switch
+    {
+        ModePaiementAbonnement.MobileMoney => "Mobile Money",
+        ModePaiementAbonnement.Especes => "Espèces",
+        ModePaiementAbonnement.Virement => "Virement",
+        ModePaiementAbonnement.Carte => "Carte",
+        _ => "Autre"
+    };
+
+    private async Task EnvoyerRecuPaiementAsync(Tenant tenant, PaiementAbonnement p)
+    {
+        var destinataires = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenant.Id && !u.IsDeleted && u.EstActif && u.Role == RoleUtilisateur.AdminTenant)
+            .Select(u => new { u.Email, u.Prenom })
+            .ToListAsync();
+        if (destinataires.Count == 0 && !string.IsNullOrWhiteSpace(tenant.Email))
+            destinataires.Add(new { tenant.Email, Prenom = "" });
+
+        static string H(string? v) => System.Net.WebUtility.HtmlEncode(v ?? "");
+        var montant = p.Montant.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
+        var devise = p.Devise == "XOF" ? "FCFA" : p.Devise;
+
+        foreach (var d in destinataires.DistinctBy(x => x.Email.ToLowerInvariant()))
+        {
+            var html = $"""
+                <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
+                  <h2 style="color:#0f766e">Paiement reçu, merci !</h2>
+                  <p>Bonjour {H(d.Prenom)},</p>
+                  <p>Nous avons bien reçu le paiement de l'abonnement Finama de <b>{H(tenant.Nom)}</b>.</p>
+                  <table style="width:100%;border-collapse:collapse;font-size:14px">
+                    <tr><td style="padding:6px 0;color:#6b7280;width:170px">Montant</td><td><b>{montant} {H(devise)}</b></td></tr>
+                    <tr><td style="padding:6px 0;color:#6b7280">Mode de paiement</td><td>{H(LibelleMode(p.Mode))}</td></tr>
+                    {(p.Reference is null ? "" : $"<tr><td style=\"padding:6px 0;color:#6b7280\">Référence</td><td>{H(p.Reference)}</td></tr>")}
+                    <tr><td style="padding:6px 0;color:#6b7280">Formule</td><td>{H(p.Plan.ToString())}</td></tr>
+                    <tr><td style="padding:6px 0;color:#6b7280">Abonnement valable jusqu'au</td><td><b>{p.PeriodeFin:dd/MM/yyyy}</b></td></tr>
+                  </table>
+                  <p style="margin-top:20px">Merci pour votre confiance,<br>L'équipe Finama</p>
+                </div>
+                """;
+            await _emailService.SendEmailAsync(d.Email, $"Reçu de paiement Finama – {tenant.Nom}", html);
+        }
     }
 
     public async Task<List<UtilisateurAdminDto>> ObtenirUtilisateursTenantAsync(Guid tenantId)

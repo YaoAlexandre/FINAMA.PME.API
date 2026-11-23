@@ -47,11 +47,45 @@ public class SuperAdminController : ControllerBase
     {
         try
         {
-            await _superAdminService.ActiverAbonnementAsync(tenantId, request);
-            return Ok(new { message = "Abonnement activé avec succès." });
+            if (request.Montant is < 0)
+                return BadRequest(new { message = "Le montant ne peut pas être négatif." });
+
+            Guid? parId = Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                                        ?? User.FindFirst("sub")?.Value, out var id) ? id : null;
+            var parNom = User.FindFirst("nom")?.Value ?? User.FindFirst("email")?.Value;
+
+            await _superAdminService.ActiverAbonnementAsync(tenantId, request, parId, parNom);
+            return Ok(new
+            {
+                message = request.Montant is > 0
+                    ? "Abonnement activé, paiement enregistré et reçu envoyé au client."
+                    : "Abonnement activé avec succès."
+            });
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    // ===== Paiements d'abonnement =====
+
+    /// <summary>Paiements reçus. du / au en UTC (au exclu) ; sans filtre, tous les paiements.</summary>
+    [HttpGet("paiements")]
+    public async Task<IActionResult> ObtenirPaiements([FromQuery] DateTime? du, [FromQuery] DateTime? au, [FromQuery] Guid? tenantId)
+        => Ok(await _superAdminService.ObtenirPaiementsAsync(du, au, tenantId));
+
+    [HttpGet("paiements/resume")]
+    public async Task<IActionResult> ObtenirResumePaiements()
+        => Ok(await _superAdminService.ObtenirResumePaiementsAsync());
+
+    [HttpDelete("paiements/{paiementId:guid}")]
+    public async Task<IActionResult> AnnulerPaiement(Guid paiementId)
+    {
+        try
+        {
+            await _superAdminService.AnnulerPaiementAsync(paiementId);
+            return Ok(new { message = "Paiement annulé. L'échéance de l'abonnement n'a pas été modifiée." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
     }
 
     // ===== Relance des inscrits qui ne se sont jamais connectés =====
