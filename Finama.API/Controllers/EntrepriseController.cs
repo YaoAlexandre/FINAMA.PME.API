@@ -36,6 +36,7 @@ public class EntrepriseController : ControllerBase
         // Utilise IgnoreQueryFilters au besoin si ton entité Tenant elle-même subit son propre filtre.
         var entreprise = await _db.Tenants
             .IgnoreQueryFilters()
+            .Include(t => t.Pays)
             .FirstOrDefaultAsync(t => t.Id == tenantId);
 
         if (entreprise == null)
@@ -57,7 +58,7 @@ public class EntrepriseController : ControllerBase
             BanqueRIB = entreprise.BanqueRIB,
             SlugUnique = entreprise.SlugUnique,
             Email = entreprise.Email ?? "contact@" + entreprise.SlugUnique + ".com",
-            PaysNom = entreprise.Pays, // Ou entreprise.Pays si la propriété existe
+            PaysNom = entreprise.Pays?.Nom ?? "",
             DeviseBase = entreprise.DeviseBase, // Ou entreprise.Devise (CFA)
             TauxTVA = entreprise.TauxTVA, // 18.0m Taux standard UEMOA par défaut
             PlanComptableCode = "SYSCOHADA",
