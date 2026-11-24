@@ -232,10 +232,10 @@ public class DemandesAccesController : ControllerBase
     {
         var html = $"""
             <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1f2937">
-              <h2 style="color:#0f766e">Demande bien reçue</h2>
+              <h2 style="color:#0f766e">Demande bien reçue !</h2>
               <p>Bonjour {H(d.PrenomContact)},</p>
               <p>Nous avons bien reçu votre demande d'accès à Finama pour <b>{H(d.NomEntreprise)}</b>.</p>
-              <p>Notre équipe l'examine et vous recontacte très vite. Dès qu'elle sera validée, vous recevrez vos identifiants de connexion par e-mail.</p>
+              <p>Notre équipe l'examine et vous recontacte très vite. Dès qu'elle sera validée, vous recevrez vos identifiants de connexion par e-mail (pensez à regarder dans vos spams).</p>
               <p>À très bientôt,<br>L'équipe Finama</p>
             </div>
             """;
