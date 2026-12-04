@@ -26,9 +26,20 @@ public class Tenant : BaseEntity
     public PlanAbonnement Plan { get; set; } = PlanAbonnement.Trial;
     public DateTime? AbonnementExpireAt { get; set; }
     public bool EstActif { get; set; } = true;
+    // ─── Coordonnées de paiement (imprimées sur les factures et les devis) ────
     public string? BanqueNom { get; set; }
+    /// <summary>RIB / numéro de compte (historique : ce champ porte le RIB, pas le code BIC).</summary>
     public string? BanqueBIC { get; set; }
-    public string? BanqueRIB { get; set; }
+    public string? BanqueRIB { get; set; }               // inutilisé
+    public string? BanqueTitulaire { get; set; }
+    /// <summary>Code SWIFT / BIC de la banque.</summary>
+    public string? BanqueSwift { get; set; }
+    /// <summary>Numéros Mobile Money, un par ligne (ex. « Orange Money : 07 00 00 00 00 »).</summary>
+    public string? MobileMoney { get; set; }
+
+    // ─── Factures et devis : textes libres (abonnés payants) ──────────────────
+    public string? DocumentEntete { get; set; }
+    public string? DocumentPied { get; set; }
 
     /// <summary>Logo (data URL PNG/JPEG/WebP, 300 Ko max) : tickets de caisse, factures, en-tête.</summary>
     public string? LogoDataUrl { get; set; }

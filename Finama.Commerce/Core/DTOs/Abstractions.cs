@@ -40,6 +40,7 @@ public interface ICommerceDbContext
     Task<int> SaveChangesAsync(CancellationToken ct = default);
     DbSet<Client> Clients { get; }
     DbSet<MouvementFidelite> MouvementsFidelite { get; }
+    DbSet<ReglementCredit> ReglementsCredit { get; }
 }
 
 /// <summary>Journal d'audit sécurité. Module 6 : implémentation append-only sur une connexion distincte (survit aux rollbacks).</summary>

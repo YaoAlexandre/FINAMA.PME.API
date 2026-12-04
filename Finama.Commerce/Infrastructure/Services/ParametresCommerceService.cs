@@ -11,6 +11,8 @@ public interface IParametresCommerceService
     Task<ParametresCommerceDto> SauvegarderAsync(ParametresCommerceDto dto, CancellationToken ct = default);
     List<ProfilActiviteDto> ListerProfils();
     Task<ParametresCommerceDto> AppliquerProfilAsync(string code, CancellationToken ct = default);
+    Task<ParametresRecuDto> ObtenirRecuAsync(CancellationToken ct = default);
+    Task<ParametresRecuDto> SauvegarderRecuAsync(ParametresRecuDto dto, CancellationToken ct = default);
 }
 
 public class ParametresCommerceService : IParametresCommerceService
@@ -181,6 +183,44 @@ public class ParametresCommerceService : IParametresCommerceService
         await _db.SaveChangesAsync(ct);
         return Vers(p);
     }
+
+    // ───────────────────────── Reçu de caisse ─────────────────────────
+
+    public async Task<ParametresRecuDto> ObtenirRecuAsync(CancellationToken ct = default)
+        => VersRecu(await _db.ParametresOuDefautAsync(ct));
+
+    public async Task<ParametresRecuDto> SauvegarderRecuAsync(ParametresRecuDto dto, CancellationToken ct = default)
+    {
+        if (dto.LargeurMm is not (58 or 80))
+            throw new BusinessRuleException("La largeur du rouleau doit être 58 ou 80 mm.");
+        if (dto.TailleTexte is < 0 or > 2)
+            throw new BusinessRuleException("Taille de texte inconnue.");
+
+        static string? Texte(string? v, string champ)
+        {
+            var t = v?.Trim();
+            if (string.IsNullOrEmpty(t)) return null;
+            if (t.Length > 300) throw new BusinessRuleException($"{champ} : 300 caractères au maximum.");
+            if (t.Split('\n').Length > 6) throw new BusinessRuleException($"{champ} : 6 lignes au maximum.");
+            return t;
+        }
+
+        var p = await ChargerOuCreerAsync(ct);
+        p.RecuLargeurMm = dto.LargeurMm;
+        p.RecuTailleTexte = dto.TailleTexte;
+        p.RecuEntete = Texte(dto.Entete, "En-tête");
+        p.RecuPied = Texte(dto.Pied, "Message de bas de ticket");
+        p.RecuAfficherQr = dto.AfficherQr;
+        p.RecuMentionFacture = dto.MentionFacture;
+        p.RecuInfosClient = dto.InfosClient;
+
+        await _db.SaveChangesAsync(ct);
+        return VersRecu(p);
+    }
+
+    private static ParametresRecuDto VersRecu(ParametresCommerce p) => new(
+        p.RecuLargeurMm is 58 ? 58 : 80, Math.Clamp(p.RecuTailleTexte, 0, 2), p.RecuEntete, p.RecuPied,
+        p.RecuAfficherQr, p.RecuMentionFacture, p.RecuInfosClient);
 
     private async Task<ParametresCommerce> ChargerOuCreerAsync(CancellationToken ct)
     {

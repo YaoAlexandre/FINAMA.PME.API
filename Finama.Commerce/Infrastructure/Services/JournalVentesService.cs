@@ -70,7 +70,8 @@ public class JournalVentesService : IJournalVentesService
             .Where(c => caisseIds.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, c => c.Libelle, ct);
 
-        var clientIds = ventes.Where(v => v.ClientId.HasValue).Select(v => v.ClientId!.Value).Distinct().ToList();
+        var clientIds = ventes.Where(v => v.ClientId.HasValue).Select(v => v.ClientId!.Value)
+            .Concat(ventes.Where(v => v.LivreurId.HasValue).Select(v => v.LivreurId!.Value)).Distinct().ToList();
         var clients = await _db.Clients.AsNoTracking()
             .Where(c => clientIds.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, ct);
@@ -128,8 +129,8 @@ public class JournalVentesService : IJournalVentesService
 
         // ── Crédits accordés ce jour ──
         var credits = validees
-            .Where(v => v.ClientId.HasValue)
-            .Select(v => new { ClientId = v.ClientId!.Value, Credit = v.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant) })
+            .Where(v => (v.LivreurId ?? v.ClientId).HasValue)   // livraison : le crédit est dû par le livreur
+            .Select(v => new { ClientId = (v.LivreurId ?? v.ClientId)!.Value, Credit = v.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant) })
             .Where(x => x.Credit > 0)
             .GroupBy(x => x.ClientId)
             .Select(g =>

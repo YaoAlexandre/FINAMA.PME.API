@@ -63,11 +63,21 @@ public class FacturePdfService : IFacturePdfService
                             c.Item().Text($"NIF : {f.EntrepriseNumeroFiscal}  |  {f.EntrepriseTelephone}")
                                 .FontSize(8).FontColor(GrisSoft);
                             c.Item().Text(f.EntrepriseEmail ?? "").FontSize(8).FontColor(GrisSoft);
+                            // En-tête libre (abonnés payants) : RCCM, slogan, agrément…
+                            foreach (var l in CoordonneesPaiementPdf.Lignes(f.DocumentEntete))
+                                c.Item().Text(l).FontSize(8).FontColor(GrisTexte);
                         });
                         row.RelativeItem().AlignRight().Column(c =>
                         {
-                            c.Item().AlignRight().Text("FACTURE").FontSize(26).Bold().FontColor(BleuFinama);
-                            c.Item().AlignRight().Text($"N° {f.Numero}").FontSize(10);
+                            var titre = f.Type is "AvoirVente" or "AvoirAchat" ? "AVOIR" : "FACTURE";
+                            c.Item().AlignRight().Text(titre).FontSize(26).Bold().FontColor(BleuFinama);
+                            if (f.Statut == "Brouillon")
+                                c.Item().AlignRight().Text("BROUILLON : non émise, sans valeur").FontSize(9).Bold().FontColor("#B45309");
+                            else if (f.Statut == "Annulee")
+                                c.Item().AlignRight().Text($"ANNULÉE{(string.IsNullOrEmpty(f.AvoirNumero) ? "" : $" par l'avoir {f.AvoirNumero}")}").FontSize(9).Bold().FontColor("#B91C1C");
+                            c.Item().AlignRight().Text(f.Statut == "Brouillon" ? "N° attribué à l'émission" : $"N° {f.Numero}").FontSize(10);
+                            if (!string.IsNullOrEmpty(f.FactureOrigineNumero))
+                                c.Item().AlignRight().Text($"Annule la facture {f.FactureOrigineNumero}").FontSize(9).FontColor(GrisSoft);
                             c.Item().AlignRight().Text($"Date : {f.DateFacture:dd MMMM yyyy}").FontSize(9).FontColor(GrisSoft);
                             if (f.DateEcheance.HasValue)
                                 c.Item().AlignRight().Text($"Échéance : {f.DateEcheance:dd MMMM yyyy}")
@@ -189,35 +199,9 @@ public class FacturePdfService : IFacturePdfService
                     col.Item().Height(8);
 
                     // ── Pied informations paiement ────────────────────────
-                    var afficherPaiement = !string.IsNullOrWhiteSpace(f.EntrepriseBanqueNom)
-                                || !string.IsNullOrWhiteSpace(f.EntrepriseBanqueBIC);
-
-                    if (afficherPaiement)
-                    {
-                        col.Item().Background(GrisLeger).Border(0.5f).BorderColor(GrisBordure)
-                            .Padding(8).Row(row =>
-                            {
-                                row.RelativeItem().Column(c =>
-                                {
-                                    c.Item().Text("Mode de paiement").FontSize(7.5f).FontColor(GrisSoft);
-                                    c.Item().Text("Virement bancaire / Mobile Money").FontSize(8.5f);
-                                });
-
-                                row.ConstantItem(1).Background(GrisBordure);
-                                row.ConstantItem(10);
-
-                                row.RelativeItem().Column(c =>
-                                {
-                                    c.Item().Text("Détails de règlement").FontSize(7.5f).FontColor(GrisSoft);
-
-                                    if (!string.IsNullOrWhiteSpace(f.EntrepriseBanqueNom))
-                                        c.Item().Text(f.EntrepriseBanqueNom).FontSize(8.5f);
-
-                                    if (!string.IsNullOrWhiteSpace(f.EntrepriseBanqueBIC))
-                                        c.Item().Text($"Référence / Compte : {f.EntrepriseBanqueBIC}").FontSize(8.5f);
-                                });
-                            });
-                    }
+                    CoordonneesPaiementPdf.Ajouter(col, new CoordonneesPaiementPdf.Donnees(
+                        f.EntrepriseBanqueNom, f.EntrepriseBanqueTitulaire, f.EntrepriseBanqueBIC,
+                        f.EntrepriseBanqueSwift, f.EntrepriseMobileMoney), GrisLeger, GrisBordure, GrisSoft);
 
                     if (!string.IsNullOrEmpty(f.Notes))
                     {
@@ -235,6 +219,9 @@ public class FacturePdfService : IFacturePdfService
                 {
                     c.Item().LineHorizontal(0.5f).LineColor(GrisBordure);
                     c.Item().Height(4);
+                    // Pied de page libre (abonnés payants) : conditions, pénalités de retard, mentions…
+                    foreach (var l in CoordonneesPaiementPdf.Lignes(f.DocumentPied))
+                        c.Item().AlignCenter().Text(l).FontSize(7.5f).FontColor(GrisTexte);
                     c.Item().AlignCenter().Text(
                         $"{f.EntrepriseNom}  —  {f.EntrepriseAdresse}  —  NIF : {f.EntrepriseNumeroFiscal}  —  Généré par Finama")
                         .FontSize(7).FontColor(GrisSoft);

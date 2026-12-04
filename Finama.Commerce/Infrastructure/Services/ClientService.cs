@@ -8,8 +8,12 @@ namespace Finama.Commerce.Infrastructure.Services;
 
 public interface IClientService
 {
-    Task<List<ClientDto>> RechercherAsync(string? recherche, CancellationToken ct = default);
+    Task<List<ClientDto>> RechercherAsync(string? recherche, CancellationToken ct = default, bool livreurs = false);
+    /// <summary>Encaisse tout ou partie de la dette d'un client (ventes à crédit) : diminue sa créance.</summary>
+    Task<ReglementCreditDto> EncaisserCreditAsync(Guid id, EncaisserCreditRequest request, CancellationToken ct = default);
     Task<ClientDetailDto?> ObtenirAsync(Guid id, CancellationToken ct = default);
+    /// <summary>Ventes confiées à un livreur sur une période (par défaut : les 30 derniers jours).</summary>
+    Task<List<LivraisonDto>> LivraisonsAsync(Guid livreurId, DateTime? du, DateTime? au, CancellationToken ct = default);
     Task<ClientDto> CreerAsync(SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> ModifierAsync(Guid id, SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> DefinirActifAsync(Guid id, bool actif, CancellationToken ct = default);
@@ -26,9 +30,10 @@ public class ClientService : IClientService
         _currentUser = currentUser;
     }
 
-    public async Task<List<ClientDto>> RechercherAsync(string? recherche, CancellationToken ct = default)
+    public async Task<List<ClientDto>> RechercherAsync(string? recherche, CancellationToken ct = default, bool livreurs = false)
     {
         var q = _db.Clients.AsNoTracking().AsQueryable();
+        if (livreurs) q = q.Where(c => c.EstLivreur);
 
         if (!string.IsNullOrWhiteSpace(recherche))
         {
@@ -65,7 +70,84 @@ public class ClientService : IClientService
             .Select(m => new MouvementFideliteDto(m.Type, m.Points, m.SoldeApres, m.DateMouvement, m.Motif))
             .ToListAsync(ct);
 
-        return new ClientDetailDto(Vers(client), totalAchats, achats, fidelite);
+        var reglements = await _db.ReglementsCredit.AsNoTracking()
+            .Where(r => r.ClientId == id)
+            .OrderByDescending(r => r.DateReglement)
+            .Take(20)
+            .Select(r => new ReglementCreditDto(r.Id, r.Montant, r.Mode, r.Reference, r.DateReglement, r.SoldeApres))
+            .ToListAsync(ct);
+
+        return new ClientDetailDto(Vers(client), totalAchats, achats, fidelite, reglements);
+    }
+
+    public async Task<List<LivraisonDto>> LivraisonsAsync(Guid livreurId, DateTime? du, DateTime? au, CancellationToken ct = default)
+    {
+        if (!await _db.Clients.AnyAsync(c => c.Id == livreurId, ct))
+            throw new NotFoundException("Livreur introuvable.");
+
+        var fin = (au ?? DateTime.UtcNow).Date.AddDays(1);          // jour de fin inclus
+        var debut = (du ?? fin.AddDays(-30)).Date;
+        if (fin <= debut) throw new BusinessRuleException("La période choisie est invalide.");
+
+        var ventes = await _db.Ventes.AsNoTracking()
+            .Where(v => v.LivreurId == livreurId && v.DateVente >= debut && v.DateVente < fin)
+            .OrderByDescending(v => v.DateVente)
+            .Take(500)
+            .Select(v => new
+            {
+                v.Id, v.NumeroTicket, v.DateVente, v.Statut, v.ClientId, v.LieuLivraison, v.TotalTTC, v.FraisLivraison,
+                Credit = v.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant)
+            })
+            .ToListAsync(ct);
+
+        var ids = ventes.Where(v => v.ClientId.HasValue).Select(v => v.ClientId!.Value).Distinct().ToList();
+        var clients = await _db.Clients.AsNoTracking().Where(c => ids.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => new { c.Nom, c.Telephone }, ct);
+
+        return ventes.Select(v =>
+        {
+            var c = v.ClientId is { } cid && clients.TryGetValue(cid, out var x) ? x : null;
+            return new LivraisonDto(v.Id, v.NumeroTicket, v.DateVente, v.Statut, c?.Nom, c?.Telephone, v.LieuLivraison,
+                                    v.TotalTTC, v.FraisLivraison, v.Credit);
+        }).ToList();
+    }
+
+    public async Task<ReglementCreditDto> EncaisserCreditAsync(Guid id, EncaisserCreditRequest request, CancellationToken ct = default)
+    {
+        if (request.Mode is not (ModePaiement.Especes or ModePaiement.Carte or ModePaiement.MobileMoney))
+            throw new BusinessRuleException("Mode de règlement invalide : espèces, carte / banque ou Mobile Money.");
+        var montant = Math.Round(request.Montant, 2);
+        if (montant <= 0) throw new BusinessRuleException("Le montant encaissé doit être supérieur à zéro.");
+        var reference = string.IsNullOrWhiteSpace(request.Reference) ? null : request.Reference.Trim();
+        if (reference is { Length: > 100 }) throw new BusinessRuleException("Référence : 100 caractères au maximum.");
+
+        // Rejoué si une caisse vend au même client au même instant (RowVersion)
+        return await _db.ExecuterAsync(async () =>
+        {
+            var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == id, ct)
+                ?? throw new NotFoundException("Client introuvable.");
+            if (client.SoldeCredit <= 0)
+                throw new BusinessRuleException($"{client.Nom} ne doit rien.");
+            if (montant > client.SoldeCredit)
+                throw new BusinessRuleException($"Le montant dépasse ce que doit {client.Nom} ({client.SoldeCredit:N0}).");
+
+            client.SoldeCredit -= montant;
+            var reglement = new ReglementCredit
+            {
+                TenantId = _currentUser.TenantId,
+                ClientId = client.Id,
+                Montant = montant,
+                Mode = request.Mode,
+                Reference = reference,
+                DateReglement = DateTime.UtcNow,
+                SoldeApres = client.SoldeCredit,
+                UtilisateurId = _currentUser.UserId
+            };
+            _db.ReglementsCredit.Add(reglement);
+            await _db.SaveChangesAsync(ct);
+
+            return new ReglementCreditDto(reglement.Id, reglement.Montant, reglement.Mode, reglement.Reference, reglement.DateReglement, reglement.SoldeApres);
+        }, ct);
     }
 
     public async Task<ClientDto> CreerAsync(SaveClientRequest request, CancellationToken ct = default)
@@ -94,6 +176,7 @@ public class ClientService : IClientService
             Adresse = v.Adresse,
             Nif = v.Nif,
             PlafondCredit = v.Plafond,
+            EstLivreur = request.EstLivreur,
             DateCreation = DateTime.UtcNow,
             EstActif = true
         };
@@ -123,6 +206,7 @@ public class ClientService : IClientService
         client.Adresse = v.Adresse;
         client.Nif = v.Nif;
         client.PlafondCredit = v.Plafond;
+        client.EstLivreur = request.EstLivreur;
 
         await _db.SaveChangesAsync(ct);
         return Vers(client);
@@ -163,5 +247,5 @@ public class ClientService : IClientService
 
     private static ClientDto Vers(Client c) => new(
         c.Id, c.Code, c.Nom, c.Type, c.Telephone, c.Email, c.Adresse, c.Nif,
-        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif);
+        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur);
 }

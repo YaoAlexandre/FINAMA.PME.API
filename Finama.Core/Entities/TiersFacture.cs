@@ -45,6 +45,8 @@ public class Facture : TenantEntity
     public decimal Solde => TotalTTC - MontantRegle;
     public string? Notes { get; set; }
     public Guid? DevisId { get; set; }                     // devis d'origine (module Ventes & Devis)
+    public Guid? FactureOrigineId { get; set; }            // avoir : facture annulée par cet avoir
+    public Guid? RemplaceFactureId { get; set; }           // facture corrigée : ancienne facture qu'elle remplace
     public ICollection<LigneFacture> Lignes { get; set; } = [];
     public ICollection<EcritureComptable> Ecritures { get; set; } = [];
 }

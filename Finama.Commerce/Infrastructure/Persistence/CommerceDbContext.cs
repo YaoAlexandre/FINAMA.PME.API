@@ -57,6 +57,7 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     // ── Clientèle ──
     public DbSet<Client> Clients => Set<Client>();
     public DbSet<MouvementFidelite> MouvementsFidelite => Set<MouvementFidelite>();
+    public DbSet<ReglementCredit> ReglementsCredit => Set<ReglementCredit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

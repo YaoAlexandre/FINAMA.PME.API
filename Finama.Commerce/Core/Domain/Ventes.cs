@@ -75,6 +75,16 @@ public class Vente : TenantEntity
     public string? MotifAnnulation { get; set; }
     public Guid? AnnuleParId { get; set; }
     public DateTime? DateAnnulation { get; set; }
+    /// <summary>Information libre imprimée sur le ticket (livraison, commande…).</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(200)]
+    public string? Note { get; set; }
+
+    // ── Livraison : un livreur emporte la commande ; ce qui est « payé au livreur » est dû par lui, pas par le client ──
+    public Guid? LivreurId { get; set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(150)]
+    public string? LieuLivraison { get; set; }
+    /// <summary>Frais de livraison annoncés (information : ils ne s'ajoutent pas au total du ticket).</summary>
+    public decimal FraisLivraison { get; set; }
     public List<VenteLigne> Lignes { get; set; } = [];
     public List<Paiement> Paiements { get; set; } = [];
 }
@@ -133,6 +143,17 @@ public class ParametresCommerce : TenantEntity
     public bool UtiliseVrac { get; set; }                  // vente au poids / à la mesure
     public bool UtiliseLivres { get; set; }                // ISBN, auteur, éditeurs
     public decimal TauxTvaDefaut { get; set; } = 18;       // TVA proposée à la création d'un article
+
+    // ── Reçu de caisse (personnalisation réservée aux abonnés : contrôle dans l'API) ──
+    public int RecuLargeurMm { get; set; } = 80;            // 58 ou 80 mm
+    public int RecuTailleTexte { get; set; }               // 0 normal, 1 grand, 2 très grand
+    [System.ComponentModel.DataAnnotations.MaxLength(300)]
+    public string? RecuEntete { get; set; }                // lignes libres sous l'en-tête (NIF, RCCM, e-mail…)
+    [System.ComponentModel.DataAnnotations.MaxLength(300)]
+    public string? RecuPied { get; set; }                  // message de bas de ticket (null = « Merci de votre visite ! »)
+    public bool RecuAfficherQr { get; set; } = true;
+    public bool RecuMentionFacture { get; set; } = true;   // « Ce ticket ne tient pas lieu de facture »
+    public bool RecuInfosClient { get; set; } = true;      // adresse, téléphone et NIF du client sous son nom
 }
 
 /// <summary>Numérotation continue des documents (tickets, inventaires), incrémentée atomiquement en SQL.</summary>

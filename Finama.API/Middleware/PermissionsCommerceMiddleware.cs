@@ -19,6 +19,7 @@ public class PermissionsCommerceMiddleware
         new("/api/commerce/pos/ventes", null, [Perm.CaisseVendre]),       // annulation : contrôlée dans son contrôleur
         new("/api/commerce/pos", [Perm.CaisseVendre, Perm.CaisseFinJournee], [Perm.CaisseVendre]),
         new("/api/commerce/clients", [Perm.CaisseVendre, Perm.VentesDevis], [Perm.CaisseVendre]),
+        new("/api/commerce/credits", [Perm.CaisseFinJournee], [Perm.CaisseFinJournee]),   // encaisser la dette d'un client / livreur
         new("/api/commerce/stock/inventaires", [Perm.StockConsulter, Perm.StockInventaire], [Perm.StockInventaire]),
         new("/api/commerce/stock", [Perm.StockConsulter, Perm.CaisseVendre], [Perm.StockGerer]),
         new("/api/commerce/produits", [Perm.StockConsulter, Perm.CaisseVendre, Perm.VentesDevis], [Perm.StockGerer]),

@@ -190,6 +190,22 @@ public class PosService : IPosService
                     ?? throw new NotFoundException("Client introuvable ou inactif.");
             }
 
+            // Livraison : le livreur doit être une fiche « livreur » active. Hors connexion impossible (sa dette doit être contrôlée).
+            Client? livreur = null;
+            if (request.LivreurId.HasValue)
+            {
+                if (horsLigne)
+                    throw new BusinessRuleException("Une vente confiée à un livreur n'est pas possible hors connexion.");
+                livreur = await _db.Clients.FirstOrDefaultAsync(c => c.Id == request.LivreurId.Value && c.EstActif && c.EstLivreur, ct)
+                    ?? throw new NotFoundException("Livreur introuvable ou inactif.");
+                if (client?.Id == livreur.Id) client = null;   // le livreur n'est pas son propre client
+            }
+            if (request.FraisLivraison < 0)
+                throw new BusinessRuleException("Les frais de livraison ne peuvent pas être négatifs.");
+            var lieuLivraison = string.IsNullOrWhiteSpace(request.LieuLivraison) ? null : request.LieuLivraison.Trim();
+            if (lieuLivraison is { Length: > 150 })
+                throw new BusinessRuleException("Le lieu de livraison ne doit pas dépasser 150 caractères.");
+
             var vente = new Vente
             {
                 TenantId = _currentUser.TenantId,
@@ -203,6 +219,10 @@ public class PosService : IPosService
                 NumeroTicket = await ProchainNumeroTicketAsync(parametres.PrefixeTicket, maintenant.Year, ct),
                 DateVente = maintenant,
                 ClientId = client?.Id,
+                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()[..Math.Min(request.Note.Trim().Length, 200)],
+                LivreurId = livreur?.Id,
+                LieuLivraison = livreur is null ? null : lieuLivraison,
+                FraisLivraison = livreur is null ? 0 : request.FraisLivraison,
                 Statut = StatutVente.Validee
             };
 
@@ -367,8 +387,18 @@ public class PosService : IPosService
             if (rendu > especes)
                 throw new BusinessRuleException("Le rendu monnaie dépasse les espèces reçues.");
 
-            if ((credit > 0 || pointsFcfa > 0) && client == null)
-                throw new BusinessRuleException("Un client est requis pour un paiement à crédit ou en points.");
+            if (credit > 0 && client == null && livreur == null)
+                throw new BusinessRuleException("Un client est requis pour un paiement à crédit.");
+            if (pointsFcfa > 0 && client == null)
+                throw new BusinessRuleException("Un client est requis pour un paiement en points.");
+
+            // Livraison : le montant « à crédit » est encaissé par le livreur, il le doit (pas le client)
+            if (livreur != null && credit > 0)
+            {
+                if (livreur.SoldeCredit + credit > livreur.PlafondCredit)
+                    throw new BusinessRuleException($"Plafond du livreur {livreur.Nom} dépassé (il peut encore prendre {Math.Max(0, livreur.PlafondCredit - livreur.SoldeCredit):N0}).");
+                livreur.SoldeCredit += credit;
+            }
 
             var renduRestant = rendu;
             foreach (var p in request.Paiements)
@@ -400,7 +430,7 @@ public class PosService : IPosService
             // ── Clientèle : crédit & fidélité ──
             if (client != null)
             {
-                if (credit > 0)
+                if (credit > 0 && livreur == null)
                 {
                     if (client.SoldeCredit + credit > client.PlafondCredit)
                         throw new BusinessRuleException($"Plafond de crédit dépassé (disponible : {Math.Max(0, client.PlafondCredit - client.SoldeCredit):N0}).");
@@ -457,7 +487,7 @@ public class PosService : IPosService
             _db.Ventes.Add(vente);
             await _db.SaveChangesAsync(ct);
 
-            return ChargerTicketDto(vente);
+            return ChargerTicketDto(vente, livreur?.Nom);
         }, ct);
     }
 
@@ -588,9 +618,14 @@ public class PosService : IPosService
             }
 
             // 2. Client : crédit et points rétablis
+            var creditVente = vente.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant);
+            if (vente.LivreurId is { } livreurId && creditVente > 0
+                && await _db.Clients.FirstOrDefaultAsync(c => c.Id == livreurId, ct) is { } livreur)
+                livreur.SoldeCredit = Math.Max(0, livreur.SoldeCredit - creditVente);   // le livreur ne doit plus cette livraison
+
             if (vente.ClientId is { } clientId && await _db.Clients.FirstOrDefaultAsync(c => c.Id == clientId, ct) is { } client)
             {
-                var credit = vente.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant);
+                var credit = vente.LivreurId is null ? creditVente : 0;
                 if (credit > 0) client.SoldeCredit = Math.Max(0, client.SoldeCredit - credit);
 
                 var points = await _db.MouvementsFidelite.Where(f => f.VenteId == vente.Id).SumAsync(f => f.Points, ct);
@@ -748,12 +783,13 @@ WHERE TenantId = {0} AND Cle = {1} AND Annee = {2};";
                       select p).ToListAsync(ct);
     }
 
-    private static TicketDto ChargerTicketDto(Vente v)
+    private static TicketDto ChargerTicketDto(Vente v, string? livreurNom = null)
     {
         return new TicketDto(
             v.Id, v.NumeroTicket, v.DateVente, v.Statut, v.TotalHT, v.TotalTVA, v.TotalRemise, v.TotalTTC, v.MontantPaye, v.RenduMonnaie,
             v.Lignes.Select(l => new TicketLigneDto(l.ProduitId, l.Libelle, l.CodeBarres, l.Quantite, l.PrixUnitaireTTC, l.RemisePourcent, l.RemiseMontant, l.TauxTva, l.MontantTTC)).ToList(),
-            v.Paiements.Select(p => new TicketPaiementDto(p.Mode, p.Montant, p.MontantRecu, p.Operateur, p.Reference)).ToList()
+            v.Paiements.Select(p => new TicketPaiementDto(p.Mode, p.Montant, p.MontantRecu, p.Operateur, p.Reference)).ToList(),
+            livreurNom, v.LieuLivraison, v.FraisLivraison
         );
     }
 }

@@ -92,19 +92,38 @@ public class RecusController : ControllerBase
 
         var magasin = await magasins.AsNoTracking().FirstOrDefaultAsync(m => m.Id == v.MagasinId, ct);
         var caisse = await caisses.AsNoTracking().Where(c => c.Id == v.CaisseId).Select(c => c.Libelle).FirstOrDefaultAsync(ct);
-        var client = v.ClientId is { } cid ? await clients.AsNoTracking().Where(c => c.Id == cid).Select(c => c.Nom).FirstOrDefaultAsync(ct) : null;
+        var client = v.ClientId is { } cid
+            ? await clients.AsNoTracking().Where(c => c.Id == cid).Select(c => new { c.Nom, c.Adresse, c.Telephone, c.Nif }).FirstOrDefaultAsync(ct)
+            : null;
+        var livreur = v.LivreurId is { } lid
+            ? await clients.AsNoTracking().Where(c => c.Id == lid).Select(c => c.Nom).FirstOrDefaultAsync(ct)
+            : null;
         var t = await _db.Tenants.AsNoTracking().IgnoreQueryFilters().Where(x => x.Id == v.TenantId)
-            .Select(x => new { x.Nom, x.Adresse, x.Telephone, x.NumeroFiscal, x.LogoDataUrl, Devise = x.Pays.DeviseSymbole, PaysIso = x.Pays.CodeISO })
+            .Select(x => new { x.Nom, x.Adresse, x.Telephone, x.NumeroFiscal, x.LogoDataUrl, Devise = x.Pays.DeviseSymbole, PaysIso = x.Pays.CodeISO, x.Plan })
             .FirstOrDefaultAsync(ct);
+
+        // Personnalisation du reçu : appliquée seulement hors essai gratuit
+        var payant = t is not null && t.Plan != Finama.Core.Entities.PlanAbonnement.Trial;
+        var reglages = payant
+            ? await _commerce.Parametres.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(p => p.TenantId == v.TenantId, ct)
+            : null;
+        List<string>? detailsClient = null;
+        if (reglages?.RecuInfosClient == true && client is not null)
+            detailsClient = new[] { client.Adresse, client.Telephone is { Length: > 0 } tel ? $"Tél : {tel}" : null, client.Nif is { Length: > 0 } nif ? $"NIF : {nif}" : null }
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
 
         var donnees = new RecuPdf.Donnees(
             t?.Nom ?? "", LogoNoirBlanc.Convertir(LogoHelper.Decoder(t?.LogoDataUrl)), t?.Adresse, t?.Telephone, t?.NumeroFiscal,
             magasin?.Nom ?? "", magasin?.Adresse, magasin?.Telephone, caisse ?? "Caisse",
-            v.NumeroTicket, FuseauPays.VersLocal(v.DateVente, t?.PaysIso), client, v.Statut == StatutVente.Annulee,
+            v.NumeroTicket, FuseauPays.VersLocal(v.DateVente, t?.PaysIso), client?.Nom, v.Statut == StatutVente.Annulee,
             v.Lignes.Select(l => new RecuPdf.Ligne(l.Libelle, l.Quantite, l.PrixUnitaireTTC, l.RemiseMontant, l.MontantTTC)).ToList(),
-            v.Paiements.Select(p => new RecuPdf.Reglement(LibelleMode(p.Mode), p.Montant, p.Reference)).ToList(),
+            v.Paiements.Select(p => new RecuPdf.Reglement(
+                p.Mode == ModePaiement.Credit && v.LivreurId is not null ? "Payé au livreur" : LibelleMode(p.Mode), p.Montant, p.Reference)).ToList(),
             v.TotalHT, v.TotalTVA, v.TotalRemise, v.TotalTTC, v.RenduMonnaie,
-            string.IsNullOrWhiteSpace(t?.Devise) ? "FCFA" : t!.Devise);
+            string.IsNullOrWhiteSpace(t?.Devise) ? "FCFA" : t!.Devise,
+            reglages?.RecuEntete, reglages?.RecuPied, reglages?.RecuMentionFacture ?? true,
+            detailsClient, payant ? v.Note : null,
+            livreur, v.LieuLivraison, v.FraisLivraison);
 
         return RecuPdf.Generer(donnees);
     }

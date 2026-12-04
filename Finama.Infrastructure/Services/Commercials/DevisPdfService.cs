@@ -37,8 +37,18 @@ public class DevisPdfService : IDevisPdfService
 
         var e = await _db.Tenants.AsNoTracking()
             .Where(t => t.Id == _tenant.TenantId)
-            .Select(t => new { t.Nom, t.Adresse, t.Telephone, t.Email, t.NumeroFiscal, t.LogoDataUrl, t.BanqueNom, t.BanqueBIC, Symbole = t.Pays.DeviseSymbole })
+            .Select(t => new
+            {
+                t.Nom, t.Adresse, t.Telephone, t.Email, t.NumeroFiscal, t.LogoDataUrl,
+                t.BanqueNom, t.BanqueBIC, t.BanqueTitulaire, t.BanqueSwift, t.MobileMoney,
+                t.DocumentEntete, t.DocumentPied, t.Plan, Symbole = t.Pays.DeviseSymbole
+            })
             .FirstOrDefaultAsync(ct);
+
+        // En-tête et pied de page libres : abonnés payants seulement
+        var payant = e is not null && e.Plan != Finama.Core.Entities.PlanAbonnement.Trial;
+        var entete = payant ? e!.DocumentEntete : null;
+        var pied = payant ? e!.DocumentPied : null;
 
         var nom = e?.Nom ?? "";
         var symbole = string.IsNullOrWhiteSpace(e?.Symbole) ? "FCFA" : e!.Symbole;
@@ -71,6 +81,9 @@ public class DevisPdfService : IDevisPdfService
                             var contact = string.Join("  |  ", new[] { e?.Telephone, e?.Email }.Where(x => !string.IsNullOrWhiteSpace(x)));
                             if (contact.Length > 0) c.Item().Text(contact).FontSize(8).FontColor(GrisSoft);
                             if (!string.IsNullOrWhiteSpace(e?.NumeroFiscal)) c.Item().Text($"NIF : {e!.NumeroFiscal}").FontSize(8).FontColor(GrisSoft);
+                            // En-tête libre (abonnés payants)
+                            foreach (var l in CoordonneesPaiementPdf.Lignes(entete))
+                                c.Item().Text(l).FontSize(8).FontColor(GrisTexte);
                         });
                         row.RelativeItem().AlignRight().Column(c =>
                         {
@@ -179,16 +192,22 @@ public class DevisPdfService : IDevisPdfService
                     });
 
                     // Conditions / notes
-                    if (!string.IsNullOrWhiteSpace(d.Conditions) || !string.IsNullOrWhiteSpace(e?.BanqueNom))
+                    if (!string.IsNullOrWhiteSpace(d.Conditions))
                     {
                         col.Item().Height(10);
                         col.Item().Background(GrisLeger).Padding(8).Column(c =>
                         {
                             c.Item().Text("Conditions").FontSize(7.5f).Bold().FontColor(GrisSoft);
-                            if (!string.IsNullOrWhiteSpace(d.Conditions)) c.Item().Text(d.Conditions!);
-                            if (!string.IsNullOrWhiteSpace(e?.BanqueNom))
-                                c.Item().Text($"Règlement : {e!.BanqueNom}{(string.IsNullOrWhiteSpace(e.BanqueBIC) ? "" : $" — {e.BanqueBIC}")}").FontSize(8);
+                            c.Item().Text(d.Conditions!);
                         });
+                    }
+
+                    // Coordonnées de paiement : banque, RIB, SWIFT, Mobile Money
+                    if (e is not null)
+                    {
+                        col.Item().Height(6);
+                        CoordonneesPaiementPdf.Ajouter(col, new CoordonneesPaiementPdf.Donnees(
+                            e.BanqueNom, e.BanqueTitulaire, e.BanqueBIC, e.BanqueSwift, e.MobileMoney), GrisLeger, GrisBordure, GrisSoft);
                     }
                     if (!string.IsNullOrWhiteSpace(d.Notes))
                     {
@@ -210,14 +229,20 @@ public class DevisPdfService : IDevisPdfService
                     });
                 });
 
-                page.Footer().AlignCenter().Text(t =>
+                page.Footer().AlignCenter().Column(f =>
                 {
-                    t.DefaultTextStyle(x => x.FontSize(7).FontColor(GrisSoft));
-                    t.Span($"{nom} — Devis {d.Numero} — Page ");
-                    t.CurrentPageNumber();
-                    t.Span(" / ");
-                    t.TotalPages();
-                    t.Span(" — Généré par Finama");
+                    // Pied de page libre (abonnés payants)
+                    foreach (var l in CoordonneesPaiementPdf.Lignes(pied))
+                        f.Item().AlignCenter().Text(l).FontSize(7.5f).FontColor(GrisTexte);
+                    f.Item().AlignCenter().Text(t =>
+                    {
+                        t.DefaultTextStyle(x => x.FontSize(7).FontColor(GrisSoft));
+                        t.Span($"{nom} — Devis {d.Numero} — Page ");
+                        t.CurrentPageNumber();
+                        t.Span(" / ");
+                        t.TotalPages();
+                        t.Span(" — Généré par Finama");
+                    });
                 });
             });
         }).GeneratePdf();

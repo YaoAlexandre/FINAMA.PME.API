@@ -18,6 +18,8 @@ public class VenteConfiguration : IEntityTypeConfiguration<Vente>
         builder.Property(v => v.TotalTTC).HasPrecision(18, 2);
         builder.Property(v => v.MontantPaye).HasPrecision(18, 2);
         builder.Property(v => v.RenduMonnaie).HasPrecision(18, 2);
+        builder.Property(v => v.FraisLivraison).HasPrecision(18, 2);
+        builder.HasIndex(v => new { v.TenantId, v.LivreurId, v.DateVente });
 
         // Relations hiérarchiques des lignes et paiements
         builder.HasMany(v => v.Lignes)

@@ -15,6 +15,7 @@ public interface ILiaisonComptableService
     Task<ResultatLiaison> ComptabiliserFactureAsync(Guid factureId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserReglementAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserCaisseAsync(Guid sessionId, Guid utilisateurId, CancellationToken ct = default);
+    Task<ResultatLiaison> ComptabiliserReglementCreditAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatRattrapage> RattraperAsync(Guid tenantId, Guid utilisateurId, DateTime? depuis, CancellationToken ct = default);
     Task<(Guid? Id, string Affichage)> VerifierCompteAsync(Guid tenantId, string numero, CancellationToken ct = default);
 }
@@ -98,7 +99,7 @@ public class LiaisonComptableService : ILiaisonComptableService
             .Where(x => x.Montant != 0).ToList();
         var ttc = Math.Round(f.TotalTTC, 2);
         var tva = ttc - ht.Sum(x => x.Montant);     // l'arrondi va sur la TVA : l'écriture tombe toujours juste
-        var libelle = $"Facture {f.Numero} — {f.Tiers.Nom}";
+        var libelle = $"{(avoir ? "Avoir" : "Facture")} {f.Numero} — {f.Tiers.Nom}";
 
         if (vente)
         {
@@ -195,6 +196,39 @@ public class LiaisonComptableService : ILiaisonComptableService
         return new(true, $"Écriture {reference} passée.", reference);
     }
 
+    // ───────────────────────────── Dette caisse encaissée ─────────────────────────────
+
+    /// <summary>
+    /// Règlement d'une vente à crédit de la caisse (ex. le livreur qui verse le lendemain) :
+    /// trésorerie (caisse, banque ou Mobile Money) au débit / clients caisse au crédit.
+    /// </summary>
+    public async Task<ResultatLiaison> ComptabiliserReglementCreditAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default)
+    {
+        var r = await _commerce.ReglementsCredit.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(x => x.Id == reglementId, ct);
+        if (r?.TenantId is not { } tenantId) return new(false, "Règlement introuvable.");
+        var p = await ParametresAsync(tenantId, ct);
+        if (!p.LiaisonActive) return new(false, "Liaison comptable désactivée.");
+        if (await DejaFaitAsync(tenantId, "CREDIT_CAISSE", r.Id, ct)) return new(false, "Règlement déjà comptabilisé.");
+
+        var client = await _commerce.Clients.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == r.ClientId).Select(c => c.Nom).FirstOrDefaultAsync(ct) ?? "Client";
+        var (numeroTreso, role, journal) = r.Mode switch
+        {
+            ModePaiement.Especes => (p.CompteCaisse, "Caisse", "CA"),
+            ModePaiement.MobileMoney => (p.CompteMobileMoney, "Mobile Money", "BQ"),
+            _ => (p.CompteBanque, "Banque", "BQ")
+        };
+        var compteTreso = await CompteAsync(tenantId, numeroTreso, role, ct);
+        var compteClients = await CompteAsync(tenantId, p.CompteClientsCaisse, "Clients caisse", ct);
+        var libelle = $"Règlement crédit caisse — {client}{(string.IsNullOrWhiteSpace(r.Reference) ? "" : $" ({r.Reference})")}";
+        var m = Math.Round(r.Montant, 2);
+
+        var reference = await EnregistrerAsync(tenantId, r.DateReglement, journal, libelle,
+            [new(compteTreso, null, libelle, m, 0), new(compteClients, null, libelle, 0, m)],
+            null, "CREDIT_CAISSE", r.Id, utilisateurId, p.ValiderAutomatiquement, ct);
+        return new(true, $"Écriture {reference} passée.", reference);
+    }
+
     // ───────────────────────────── Rattrapage ─────────────────────────────
 
     public async Task<ResultatRattrapage> RattraperAsync(Guid tenantId, Guid utilisateurId, DateTime? depuis, CancellationToken ct = default)
@@ -219,6 +253,15 @@ public class LiaisonComptableService : ILiaisonComptableService
         foreach (var id in reglements)
             try { if ((await ComptabiliserReglementAsync(id, utilisateurId, ct)).Comptabilise) nbR++; }
             catch (Exception ex) { erreurs.Add($"Règlement : {ex.Message}"); _db.ChangeTracker.Clear(); }
+
+        // Dettes de caisse encaissées (livreurs…) : comptées avec les règlements
+        var dejaCredit = await faites.Where(x => x.Source == "CREDIT_CAISSE").Select(x => x.SourceId).ToListAsync(ct);
+        var credits = await _commerce.ReglementsCredit.IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId && (depuis == null || r.DateReglement >= depuis))
+            .OrderBy(r => r.DateReglement).Select(r => r.Id).ToListAsync(ct);
+        foreach (var id in credits.Where(c => !dejaCredit.Contains(c)))
+            try { if ((await ComptabiliserReglementCreditAsync(id, utilisateurId, ct)).Comptabilise) nbR++; }
+            catch (Exception ex) { erreurs.Add($"Règlement crédit caisse : {ex.Message}"); _db.ChangeTracker.Clear(); }
 
         var dejaCaisse = await faites.Where(x => x.Source == "CAISSE").Select(x => x.SourceId).ToListAsync(ct);
         var sessions = await _commerce.Sessions.IgnoreQueryFilters()

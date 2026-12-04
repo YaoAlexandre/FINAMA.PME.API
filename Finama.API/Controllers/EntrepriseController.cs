@@ -1,4 +1,5 @@
-﻿using Finama.Core.DTOs;
+﻿using Finama.API.Services;
+using Finama.Core.DTOs;
 using Finama.Core.Entities;
 using Finama.Infrastructure.Data;
 using Finama.Infrastructure.Services;
@@ -56,6 +57,11 @@ public class EntrepriseController : ControllerBase
             BanqueBIC = entreprise.BanqueBIC,
             BanqueNom = entreprise.BanqueNom,
             BanqueRIB = entreprise.BanqueRIB,
+            BanqueTitulaire = entreprise.BanqueTitulaire,
+            BanqueSwift = entreprise.BanqueSwift,
+            MobileMoney = entreprise.MobileMoney,
+            DocumentEntete = entreprise.DocumentEntete,
+            DocumentPied = entreprise.DocumentPied,
             SlugUnique = entreprise.SlugUnique,
             Email = entreprise.Email ?? "contact@" + entreprise.SlugUnique + ".com",
             PaysNom = entreprise.Pays?.Nom ?? "",
@@ -86,12 +92,39 @@ public class EntrepriseController : ControllerBase
         entreprise.Adresse = request.Adresse;
         entreprise.Telephone = request.Telephone;
         entreprise.NumeroFiscal = request.NumeroFiscal;
-        entreprise.BanqueNom = request.BanqueNom;
-        entreprise.BanqueBIC = request.BanqueBIC;
         entreprise.TauxTVA = request.TauxTVA;
+
+        // Coordonnées de paiement (imprimées sur les factures et les devis)
+        try
+        {
+            entreprise.BanqueNom = Texte(request.BanqueNom, 150, 1, "Banque");
+            entreprise.BanqueTitulaire = Texte(request.BanqueTitulaire, 150, 1, "Titulaire du compte");
+            entreprise.BanqueBIC = Texte(request.BanqueBIC, 60, 1, "RIB / numéro de compte");
+            entreprise.BanqueSwift = Texte(request.BanqueSwift, 20, 1, "Code SWIFT / BIC")?.ToUpperInvariant();
+            entreprise.MobileMoney = Texte(request.MobileMoney, 300, 6, "Numéros Mobile Money");
+
+            // En-tête et pied de page des factures et devis : abonnés payants (sinon, inchangés)
+            if (await _db.EstPayantAsync(User))
+            {
+                entreprise.DocumentEntete = Texte(request.DocumentEntete, 300, 6, "En-tête des documents");
+                entreprise.DocumentPied = Texte(request.DocumentPied, 300, 6, "Pied de page des documents");
+            }
+        }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
 
         await _db.SaveChangesAsync();
 
         return Ok(new { message = "Informations mises à jour avec succès." });
+    }
+
+    /// <summary>Texte facultatif : espaces retirés, longueur et nombre de lignes limités (null si vide).</summary>
+    private static string? Texte(string? valeur, int max, int lignesMax, string champ)
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return null;
+        var lignes = valeur.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        var texte = string.Join("\n", lignes);
+        if (texte.Length > max) throw new ArgumentException($"{champ} : {max} caractères au maximum.");
+        if (lignes.Count > lignesMax) throw new ArgumentException($"{champ} : {lignesMax} ligne(s) au maximum.");
+        return texte;
     }
 }

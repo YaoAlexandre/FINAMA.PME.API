@@ -34,12 +34,13 @@ public class ModulesController : ControllerBase
         if (!Guid.TryParse(User.FindFirst("tenant_id")?.Value, out var tenantId))
             return Ok(Dto(ModuleFinama.Aucun, sansEntreprise: true));
 
-        var modules = await _db.Tenants.AsNoTracking()
+        var tenant = await _db.Tenants.AsNoTracking()
             .Where(t => t.Id == tenantId)
-            .Select(t => t.Modules)
+            .Select(t => new { t.Modules, t.Plan })
             .FirstOrDefaultAsync(ct);
 
-        return Ok(Dto(modules));
+        // abonnementPayant : l'application verrouille les fonctions réservées pendant l'essai gratuit
+        return Ok(Dto(tenant?.Modules ?? ModuleFinama.Aucun, abonnementPayant: tenant is not null && tenant.Plan != PlanAbonnement.Trial));
     }
 
     [HttpGet("api/superadmin/tenants/{tenantId:guid}/modules")]
@@ -70,10 +71,11 @@ public class ModulesController : ControllerBase
         return Ok(new { message = $"Modules de « {tenant.Nom} » mis à jour.", modules = (int)modules });
     }
 
-    private static object Dto(ModuleFinama m, bool sansEntreprise = false) => new
+    private static object Dto(ModuleFinama m, bool sansEntreprise = false, bool abonnementPayant = true) => new
     {
         modules = (int)m,
         sansEntreprise,
+        abonnementPayant,
         comptabilite = m.HasFlag(ModuleFinama.Comptabilite),
         gestionCommerciale = m.HasFlag(ModuleFinama.GestionCommerciale),
         commerce = m.HasFlag(ModuleFinama.Commerce),

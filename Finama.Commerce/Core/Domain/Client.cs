@@ -25,6 +25,12 @@ namespace Finama.Commerce.Core.Domain
         public bool EstActif { get; set; } = true;
 
         /// <summary>
+        /// Livreur : il prend les commandes de plusieurs clients (vente à crédit à son nom) et règle plus tard
+        /// (« Encaisser la dette »). Apparaît dans la liste des livreurs avec ce qu'il doit.
+        /// </summary>
+        public bool EstLivreur { get; set; }
+
+        /// <summary>
         /// Concurrence optimiste : deux caisses qui vendent au même client ne peuvent plus écraser
         /// le solde de crédit ni les points (la vente est rejouée par Transactions.ExecuterAsync).
         /// </summary>
@@ -42,6 +48,22 @@ namespace Finama.Commerce.Core.Domain
         public int SoldeApres { get; set; }
         public string? Motif { get; set; }
         public DateTime DateMouvement { get; set; }
+    }
+
+    /// <summary>
+    /// Règlement d'une vente à crédit (ex. le livreur qui verse le lendemain) : diminue la créance du client.
+    /// Insertion seule ; passé en comptabilité (trésorerie / clients) si la liaison est active.
+    /// Hors session de caisse : l'argent n'entre pas dans le tiroir compté à la clôture.
+    /// </summary>
+    public class ReglementCredit : TenantEntity
+    {
+        public Guid ClientId { get; set; }
+        public decimal Montant { get; set; }
+        public ModePaiement Mode { get; set; }               // Espèces, Carte (banque) ou Mobile Money
+        public string? Reference { get; set; }
+        public DateTime DateReglement { get; set; }
+        public decimal SoldeApres { get; set; }
+        public Guid UtilisateurId { get; set; }
     }
 }
 
@@ -65,6 +87,19 @@ namespace Finama.Commerce.Infrastructure.Configurations
 
             builder.HasIndex(c => new { c.TenantId, c.Code }).IsUnique();
             builder.HasIndex(c => new { c.TenantId, c.Telephone });
+        }
+    }
+
+    public class ReglementCreditConfiguration : IEntityTypeConfiguration<ReglementCredit>
+    {
+        public void Configure(EntityTypeBuilder<ReglementCredit> builder)
+        {
+            builder.ToTable("ReglementsCredit");
+            builder.HasKey(r => r.Id);
+            builder.Property(r => r.Montant).HasPrecision(18, 2);
+            builder.Property(r => r.SoldeApres).HasPrecision(18, 2);
+            builder.Property(r => r.Reference).HasMaxLength(100);
+            builder.HasIndex(r => new { r.TenantId, r.ClientId, r.DateReglement });
         }
     }
 

@@ -21,7 +21,8 @@ public record AutorisationSuperviseurDto(Guid SuperviseurId, string Pin);
 public record VenteLigneRequest(Guid ProduitId, decimal Quantite, decimal? RemisePourcent);
 public record PaiementRequest(ModePaiement Mode, decimal Montant, string? Operateur, string? Reference);
 public record CreerVenteRequest(Guid ClientRequestId, Guid SessionCaisseId, Guid? ClientId, IReadOnlyList<VenteLigneRequest> Lignes,
-                                IReadOnlyList<PaiementRequest> Paiements, AutorisationSuperviseurDto? Autorisation);
+                                IReadOnlyList<PaiementRequest> Paiements, AutorisationSuperviseurDto? Autorisation,
+                                string? Note = null, Guid? LivreurId = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
 //public record AnnulerVenteRequest(Guid SuperviseurId, string Pin, string Motif);
 
 public record TicketLigneDto(Guid ProduitId, string Libelle, string? CodeBarres, decimal Quantite, decimal PrixUnitaireTTC,
@@ -29,7 +30,8 @@ public record TicketLigneDto(Guid ProduitId, string Libelle, string? CodeBarres,
 public record TicketPaiementDto(ModePaiement Mode, decimal Montant, decimal MontantRecu, string? Operateur, string? Reference);
 public record TicketDto(Guid Id, string NumeroTicket, DateTime DateVente, StatutVente Statut, decimal TotalHT, decimal TotalTVA,
                         decimal TotalRemise, decimal TotalTTC, decimal MontantPaye, decimal RenduMonnaie,
-                        IReadOnlyList<TicketLigneDto> Lignes, IReadOnlyList<TicketPaiementDto> Paiements);
+                        IReadOnlyList<TicketLigneDto> Lignes, IReadOnlyList<TicketPaiementDto> Paiements,
+                        string? LivreurNom = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
 
 public record VentesQuery(Guid? SessionCaisseId, DateTime? Du, DateTime? Au, int Page = 1, int PageSize = 50);
 public record VenteListeDto(Guid Id, string NumeroTicket, DateTime DateVente, StatutVente Statut, decimal TotalTTC, int NbArticles);
