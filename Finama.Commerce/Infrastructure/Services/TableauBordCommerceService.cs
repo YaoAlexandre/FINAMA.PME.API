@@ -58,9 +58,10 @@ public class TableauBordCommerceService : ITableauBordCommerceService
             proches = await lotsActifs.CountAsync(l => l.DatePeremption >= aujourdhui && l.DatePeremption <= limite, ct);
         }
 
-        var enCredit = _db.Clients.Where(c => c.EstActif && c.SoldeCredit > 0);
+        // Créances : crédit des clients + argent des livraisons que les livreurs doivent rapporter
+        var enCredit = _db.Clients.Where(c => c.EstActif && (c.SoldeCredit > 0 || c.SoldeLivreur > 0));
         var nbEnCredit = await enCredit.CountAsync(ct);
-        var creances = await enCredit.SumAsync(c => (decimal?)c.SoldeCredit, ct) ?? 0;
+        var creances = await enCredit.SumAsync(c => (decimal?)(c.SoldeCredit + c.SoldeLivreur), ct) ?? 0;
 
         return new TableauBordCommerceDto(
             !string.IsNullOrWhiteSpace(parametres.Activite), parametres.UtiliseLots,

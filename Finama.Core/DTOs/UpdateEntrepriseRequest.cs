@@ -18,6 +18,11 @@ namespace Finama.Core.DTOs
      string? BanqueSwift = null,
      string? MobileMoney = null,
      string? DocumentEntete = null,
-     string? DocumentPied = null
+     string? DocumentPied = null,
+     string? DocumentCouleur = null,
+     string? DevisPrefixe = null,
+     bool DevisAvecAnnee = true,
+     int DevisChiffres = 4,
+     int? DevisProchainNumero = null
  );
 }

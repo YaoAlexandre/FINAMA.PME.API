@@ -27,6 +27,11 @@ public class ClientController : ControllerBase
     public async Task<IActionResult> Rechercher([FromQuery] string? recherche, [FromQuery] bool livreurs, CancellationToken ct)
         => Ok(await _clients.RechercherAsync(recherche, ct, livreurs));
 
+    /// <summary>Toutes les livraisons (livreurId facultatif ; du / au : jours inclus ; par défaut les 30 derniers jours).</summary>
+    [HttpGet("livraisons")]
+    public async Task<IActionResult> ToutesLivraisons([FromQuery] Guid? livreurId, [FromQuery] DateTime? du, [FromQuery] DateTime? au, CancellationToken ct)
+        => Ok(await _clients.LivraisonsAsync(livreurId, du, au, ct));
+
     /// <summary>Livraisons confiées à un livreur (du / au : jours inclus ; par défaut les 30 derniers jours).</summary>
     [HttpGet("{id:guid}/livraisons")]
     public async Task<IActionResult> Livraisons(Guid id, [FromQuery] DateTime? du, [FromQuery] DateTime? au, CancellationToken ct)

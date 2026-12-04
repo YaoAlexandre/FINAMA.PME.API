@@ -3,6 +3,7 @@ using Finama.Core.DTOs;
 using Finama.Core.Entities;
 using Finama.Infrastructure.Data;
 using Finama.Infrastructure.Services;
+using Finama.Infrastructure.Services.Commercials;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -62,6 +63,12 @@ public class EntrepriseController : ControllerBase
             MobileMoney = entreprise.MobileMoney,
             DocumentEntete = entreprise.DocumentEntete,
             DocumentPied = entreprise.DocumentPied,
+            DocumentCouleur = entreprise.DocumentCouleur,
+            DevisPrefixe = entreprise.DevisPrefixe ?? "DEV",
+            DevisAvecAnnee = entreprise.DevisAvecAnnee,
+            DevisChiffres = entreprise.DevisChiffres,
+            DevisProchainNumero = await NumerotationDevis.ProchainCompteurAsync(_db, entreprise.Id, NumerotationDevis.De(entreprise), DateTime.UtcNow.Year),
+            DevisExemple = await ExempleDevisAsync(entreprise),
             SlugUnique = entreprise.SlugUnique,
             Email = entreprise.Email ?? "contact@" + entreprise.SlugUnique + ".com",
             PaysNom = entreprise.Pays?.Nom ?? "",
@@ -108,13 +115,57 @@ public class EntrepriseController : ControllerBase
             {
                 entreprise.DocumentEntete = Texte(request.DocumentEntete, 300, 6, "En-tête des documents");
                 entreprise.DocumentPied = Texte(request.DocumentPied, 300, 6, "Pied de page des documents");
+                entreprise.DocumentCouleur = Couleur(request.DocumentCouleur);
+
+                // Numérotation des devis
+                var prefixe = (request.DevisPrefixe ?? "").Trim().ToUpperInvariant();
+                if (prefixe.Length == 0) prefixe = "DEV";
+                if (prefixe.Length > 12 || !prefixe.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '/'))
+                    throw new ArgumentException("Préfixe des devis : 12 caractères au maximum, lettres, chiffres, - / _ seulement.");
+                if (request.DevisChiffres is < 3 or > 6)
+                    throw new ArgumentException("Numéro des devis : 3 à 6 chiffres.");
+                if (request.DevisProchainNumero is < 1 or > 999_999)
+                    throw new ArgumentException("Prochain numéro de devis : entre 1 et 999 999.");
+                entreprise.DevisPrefixe = prefixe == "DEV" ? null : prefixe;
+                entreprise.DevisAvecAnnee = request.DevisAvecAnnee;
+                entreprise.DevisChiffres = request.DevisChiffres;
             }
         }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
 
+        await using var tx = await _db.Database.BeginTransactionAsync();
         await _db.SaveChangesAsync();
+        // Reprise d'une numérotation existante : le prochain devis portera ce numéro
+        if (request.DevisProchainNumero is int prochain && entreprise.Plan != PlanAbonnement.Trial)
+        {
+            var format = NumerotationDevis.De(entreprise);
+            var annee = DateTime.UtcNow.Year;
+            if (prochain != await NumerotationDevis.ProchainCompteurAsync(_db, entreprise.Id, format, annee))
+                await NumerotationDevis.DefinirProchainAsync(_db, entreprise.Id, format, annee, prochain);
+        }
+        await tx.CommitAsync();
 
         return Ok(new { message = "Informations mises à jour avec succès." });
+    }
+
+    /// <summary>Couleur #RRGGBB (null : couleur par défaut). Trop claire, elle serait illisible sur fond blanc.</summary>
+    private static string? Couleur(string? valeur)
+    {
+        if (string.IsNullOrWhiteSpace(valeur)) return null;
+        var c = valeur.Trim().ToUpperInvariant();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9A-F]{6}$"))
+            throw new ArgumentException("Couleur des documents : format #RRGGBB attendu.");
+        int r = Convert.ToInt32(c[1..3], 16), g = Convert.ToInt32(c[3..5], 16), b = Convert.ToInt32(c[5..7], 16);
+        if (0.299 * r + 0.587 * g + 0.114 * b > 200)
+            throw new ArgumentException("Couleur des documents trop claire : le texte blanc des titres de tableau serait illisible.");
+        return c;
+    }
+
+    private async Task<string> ExempleDevisAsync(Tenant t)
+    {
+        var format = new NumerotationDevis.Format(t.DevisPrefixe ?? "DEV", t.DevisAvecAnnee, Math.Clamp(t.DevisChiffres, 3, 6));
+        var annee = DateTime.UtcNow.Year;
+        return NumerotationDevis.Numero(format, annee, await NumerotationDevis.ProchainCompteurAsync(_db, t.Id, format, annee));
     }
 
     /// <summary>Texte facultatif : espaces retirés, longueur et nombre de lignes limités (null si vide).</summary>

@@ -426,17 +426,13 @@ public class DevisService : IDevisService
     private Guid TenantId()
         => _tenant.TenantId ?? throw new UnauthorizedAccessException("Aucune entreprise associée à cette session.");
 
-    /// <summary>DEV-2026-0001 : séquence par entreprise et par année ; saute un numéro déjà utilisé (anciens devis).</summary>
+    /// <summary>
+    /// DEV-2026-0001 par défaut ; format réglé par l'entreprise (abonnés payants) ; saute un numéro déjà utilisé.
+    /// </summary>
     private async Task<string> ProchainNumeroDevisAsync(Guid tenantId)
     {
-        var annee = DateTime.UtcNow.Year;
-        while (true)
-        {
-            var n = await _db.ProchainNumeroAsync(tenantId, "DEV", annee);
-            var numero = $"DEV-{annee}-{n:D4}";
-            if (!await _db.Devis.IgnoreQueryFilters().AnyAsync(d => d.TenantId == tenantId && d.Numero == numero))
-                return numero;
-        }
+        var tenant = await _db.Tenants.IgnoreQueryFilters().AsNoTracking().FirstAsync(t => t.Id == tenantId);
+        return await NumerotationDevis.ProchainAsync(_db, tenantId, NumerotationDevis.De(tenant), DateTime.UtcNow.Year);
     }
 
     /// <summary>Même séquence et même format que FactureService (FA-2026-000001).</summary>

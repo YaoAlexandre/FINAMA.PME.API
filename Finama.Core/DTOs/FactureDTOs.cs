@@ -57,7 +57,8 @@ List<LigneFactureDetailDto> Lignes,
     string? EntrepriseBanqueSwift = null,
     string? EntrepriseMobileMoney = null,
     string? DocumentEntete = null,
-    string? DocumentPied = null
+    string? DocumentPied = null,
+    string? DocumentCouleur = null
 );
 
 public record LigneFactureDetailDto(

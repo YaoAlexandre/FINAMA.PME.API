@@ -435,6 +435,7 @@ public class FactureService : IFactureService
         EntrepriseBanqueSwift: tenant.BanqueSwift,
         EntrepriseMobileMoney: tenant.MobileMoney,
         DocumentEntete: tenant.Plan != PlanAbonnement.Trial ? tenant.DocumentEntete : null,
-        DocumentPied: tenant.Plan != PlanAbonnement.Trial ? tenant.DocumentPied : null
+        DocumentPied: tenant.Plan != PlanAbonnement.Trial ? tenant.DocumentPied : null,
+        DocumentCouleur: tenant.Plan != PlanAbonnement.Trial ? tenant.DocumentCouleur : null
     );
 }

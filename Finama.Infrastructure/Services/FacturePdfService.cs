@@ -13,8 +13,6 @@ public interface IFacturePdfService
 
 public class FacturePdfService : IFacturePdfService
 {
-    private const string BleuFinama = "#185FA5";
-    private const string BleuClair = "#E6F1FB";
     private const string GrisTexte = "#374151";
     private const string GrisLeger = "#F9FAFB";
     private const string GrisBordure = "#E5E7EB";
@@ -35,6 +33,10 @@ public class FacturePdfService : IFacturePdfService
 
         // Logo de l'entreprise (facultatif) : en tête de facture, à gauche du nom
         var logo = LireLogo();
+
+        // Couleur principale : réglage de l'entreprise (abonnés payants), bleu Finama par défaut
+        var principal = CouleurDocument.Principale(f.DocumentCouleur, "#185FA5");
+        var clair = CouleurDocument.Claire(principal);
 
         return Document.Create(container =>
         {
@@ -58,7 +60,7 @@ public class FacturePdfService : IFacturePdfService
                         row.RelativeItem().Column(c =>
                         {
                             c.Item().Text(f.EntrepriseNom)
-                                .FontSize(18).Bold().FontColor(BleuFinama);
+                                .FontSize(18).Bold().FontColor(principal);
                             c.Item().Text(f.EntrepriseAdresse ?? "").FontSize(8).FontColor(GrisSoft);
                             c.Item().Text($"NIF : {f.EntrepriseNumeroFiscal}  |  {f.EntrepriseTelephone}")
                                 .FontSize(8).FontColor(GrisSoft);
@@ -70,7 +72,7 @@ public class FacturePdfService : IFacturePdfService
                         row.RelativeItem().AlignRight().Column(c =>
                         {
                             var titre = f.Type is "AvoirVente" or "AvoirAchat" ? "AVOIR" : "FACTURE";
-                            c.Item().AlignRight().Text(titre).FontSize(26).Bold().FontColor(BleuFinama);
+                            c.Item().AlignRight().Text(titre).FontSize(26).Bold().FontColor(principal);
                             if (f.Statut == "Brouillon")
                                 c.Item().AlignRight().Text("BROUILLON : non émise, sans valeur").FontSize(9).Bold().FontColor("#B45309");
                             else if (f.Statut == "Annulee")
@@ -85,13 +87,13 @@ public class FacturePdfService : IFacturePdfService
                         });
                     });
 
-                    col.Item().PaddingVertical(5).LineHorizontal(1).LineColor(BleuClair);
+                    col.Item().PaddingVertical(5).LineHorizontal(1).LineColor(clair);
 
                     // ── Bloc client ───────────────────────────────────────
-                    col.Item().Background(BleuFinama).Padding(5)
+                    col.Item().Background(principal).Padding(5)
                         .Text("  FACTURÉ À").FontColor(Colors.White).Bold().FontSize(8);
 
-                    col.Item().Background(BleuClair).Padding(8).Row(row =>
+                    col.Item().Background(clair).Padding(8).Row(row =>
                     {
                         row.RelativeItem().Column(c =>
                         {
@@ -120,8 +122,8 @@ public class FacturePdfService : IFacturePdfService
                             cols.RelativeColumn(2);
                         });
 
-                        static IContainer HeaderCell(IContainer c) =>
-                            c.Background(BleuFinama).Padding(6)
+                        IContainer HeaderCell(IContainer c) =>
+                            c.Background(principal).Padding(6)
                              .DefaultTextStyle(x => x.FontColor(Colors.White).Bold().FontSize(8.5f));
 
                         table.Header(h =>
@@ -172,7 +174,7 @@ public class FacturePdfService : IFacturePdfService
                                 $"- {FormatMontant(f.MontantRegle, f.EntrepriseDeviseSymbole)}");
 
                         // Grand total TTC
-                        c.Item().Background(BleuFinama).Padding(8).Row(r =>
+                        c.Item().Background(principal).Padding(8).Row(r =>
                         {
                             r.RelativeItem().AlignRight()
                                 .Text("TOTAL TTC").Bold().FontColor(Colors.White).FontSize(11);
@@ -220,10 +222,13 @@ public class FacturePdfService : IFacturePdfService
                     c.Item().LineHorizontal(0.5f).LineColor(GrisBordure);
                     c.Item().Height(4);
                     // Pied de page libre (abonnés payants) : conditions, pénalités de retard, mentions…
-                    foreach (var l in CoordonneesPaiementPdf.Lignes(f.DocumentPied))
+                    // Défini par l'utilisateur, il remplace la ligne « Nom — Adresse — NIF » par défaut.
+                    var piedPerso = CoordonneesPaiementPdf.Lignes(f.DocumentPied).ToList();
+                    foreach (var l in piedPerso)
                         c.Item().AlignCenter().Text(l).FontSize(7.5f).FontColor(GrisTexte);
-                    c.Item().AlignCenter().Text(
-                        $"{f.EntrepriseNom}  —  {f.EntrepriseAdresse}  —  NIF : {f.EntrepriseNumeroFiscal}  —  Généré par Finama")
+                    c.Item().AlignCenter().Text(piedPerso.Count > 0
+                            ? "Généré par Finama"
+                            : $"{f.EntrepriseNom}  —  {f.EntrepriseAdresse}  —  NIF : {f.EntrepriseNumeroFiscal}  —  Généré par Finama")
                         .FontSize(7).FontColor(GrisSoft);
                 });
             });

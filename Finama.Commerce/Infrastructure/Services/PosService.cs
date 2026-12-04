@@ -395,9 +395,9 @@ public class PosService : IPosService
             // Livraison : le montant « à crédit » est encaissé par le livreur, il le doit (pas le client)
             if (livreur != null && credit > 0)
             {
-                if (livreur.SoldeCredit + credit > livreur.PlafondCredit)
-                    throw new BusinessRuleException($"Plafond du livreur {livreur.Nom} dépassé (il peut encore prendre {Math.Max(0, livreur.PlafondCredit - livreur.SoldeCredit):N0}).");
-                livreur.SoldeCredit += credit;
+                if (livreur.SoldeLivreur + credit > livreur.PlafondLivreur)
+                    throw new BusinessRuleException($"Plafond du livreur {livreur.Nom} dépassé (il peut encore prendre {Math.Max(0, livreur.PlafondLivreur - livreur.SoldeLivreur):N0}).");
+                livreur.SoldeLivreur += credit;   // argent des livraisons, distinct de son crédit client
             }
 
             var renduRestant = rendu;
@@ -621,7 +621,7 @@ public class PosService : IPosService
             var creditVente = vente.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant);
             if (vente.LivreurId is { } livreurId && creditVente > 0
                 && await _db.Clients.FirstOrDefaultAsync(c => c.Id == livreurId, ct) is { } livreur)
-                livreur.SoldeCredit = Math.Max(0, livreur.SoldeCredit - creditVente);   // le livreur ne doit plus cette livraison
+                livreur.SoldeLivreur = Math.Max(0, livreur.SoldeLivreur - creditVente);   // le livreur ne doit plus cette livraison
 
             if (vente.ClientId is { } clientId && await _db.Clients.FirstOrDefaultAsync(c => c.Id == clientId, ct) is { } client)
             {

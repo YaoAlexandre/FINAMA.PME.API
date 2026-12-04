@@ -15,8 +15,6 @@ public interface IDevisPdfService
 /// <summary>PDF du devis : logo, coordonnées, lignes avec remises, totaux, conditions et zone « Bon pour accord ».</summary>
 public class DevisPdfService : IDevisPdfService
 {
-    private const string Vert = "#198754";
-    private const string VertClair = "#E8F5EE";
     private const string GrisTexte = "#374151";
     private const string GrisLeger = "#F9FAFB";
     private const string GrisBordure = "#E5E7EB";
@@ -41,7 +39,7 @@ public class DevisPdfService : IDevisPdfService
             {
                 t.Nom, t.Adresse, t.Telephone, t.Email, t.NumeroFiscal, t.LogoDataUrl,
                 t.BanqueNom, t.BanqueBIC, t.BanqueTitulaire, t.BanqueSwift, t.MobileMoney,
-                t.DocumentEntete, t.DocumentPied, t.Plan, Symbole = t.Pays.DeviseSymbole
+                t.DocumentEntete, t.DocumentPied, t.DocumentCouleur, t.Plan, Symbole = t.Pays.DeviseSymbole
             })
             .FirstOrDefaultAsync(ct);
 
@@ -49,6 +47,8 @@ public class DevisPdfService : IDevisPdfService
         var payant = e is not null && e.Plan != Finama.Core.Entities.PlanAbonnement.Trial;
         var entete = payant ? e!.DocumentEntete : null;
         var pied = payant ? e!.DocumentPied : null;
+        var principal = CouleurDocument.Principale(payant ? e!.DocumentCouleur : null, "#198754");   // vert Finama par défaut
+        var clair = CouleurDocument.Claire(principal);
 
         var nom = e?.Nom ?? "";
         var symbole = string.IsNullOrWhiteSpace(e?.Symbole) ? "FCFA" : e!.Symbole;
@@ -76,7 +76,7 @@ public class DevisPdfService : IDevisPdfService
                         }
                         row.RelativeItem().Column(c =>
                         {
-                            c.Item().Text(nom).FontSize(16).Bold().FontColor(Vert);
+                            c.Item().Text(nom).FontSize(16).Bold().FontColor(principal);
                             if (!string.IsNullOrWhiteSpace(e?.Adresse)) c.Item().Text(e!.Adresse).FontSize(8).FontColor(GrisSoft);
                             var contact = string.Join("  |  ", new[] { e?.Telephone, e?.Email }.Where(x => !string.IsNullOrWhiteSpace(x)));
                             if (contact.Length > 0) c.Item().Text(contact).FontSize(8).FontColor(GrisSoft);
@@ -87,7 +87,7 @@ public class DevisPdfService : IDevisPdfService
                         });
                         row.RelativeItem().AlignRight().Column(c =>
                         {
-                            c.Item().AlignRight().Text("DEVIS").FontSize(26).Bold().FontColor(Vert);
+                            c.Item().AlignRight().Text("DEVIS").FontSize(26).Bold().FontColor(principal);
                             c.Item().AlignRight().Text($"N° {d.Numero}{(d.Version > 1 ? $" (v{d.Version})" : "")}").FontSize(10);
                             c.Item().AlignRight().Text($"Date : {d.DateCreation.ToLocalTime():dd/MM/yyyy}").FontColor(GrisSoft);
                             if (d.DateExpiration.HasValue)
@@ -95,14 +95,14 @@ public class DevisPdfService : IDevisPdfService
                         });
                     });
 
-                    col.Item().PaddingVertical(6).LineHorizontal(1).LineColor(VertClair);
+                    col.Item().PaddingVertical(6).LineHorizontal(1).LineColor(clair);
 
                     // Client + objet
                     col.Item().Row(row =>
                     {
-                        row.RelativeItem().Background(VertClair).Padding(8).Column(c =>
+                        row.RelativeItem().Background(clair).Padding(8).Column(c =>
                         {
-                            c.Item().Text("CLIENT").FontSize(7).Bold().FontColor(Vert);
+                            c.Item().Text("CLIENT").FontSize(7).Bold().FontColor(principal);
                             c.Item().Text(d.TiersNom).FontSize(11).Bold();
                             var contact = string.Join("  |  ", new[] { d.TiersTelephone, d.TiersEmail }.Where(x => !string.IsNullOrWhiteSpace(x)));
                             if (contact.Length > 0) c.Item().Text(contact).FontSize(8).FontColor(GrisSoft);
@@ -110,7 +110,7 @@ public class DevisPdfService : IDevisPdfService
                         row.ConstantItem(10);
                         row.RelativeItem().Border(0.5f).BorderColor(GrisBordure).Padding(8).Column(c =>
                         {
-                            c.Item().Text("OBJET").FontSize(7).Bold().FontColor(Vert);
+                            c.Item().Text("OBJET").FontSize(7).Bold().FontColor(principal);
                             c.Item().Text(d.Libelle).FontSize(10);
                             if (!string.IsNullOrWhiteSpace(d.CreeParNom))
                                 c.Item().Text($"Votre interlocuteur : {d.CreeParNom}").FontSize(8).FontColor(GrisSoft);
@@ -132,8 +132,8 @@ public class DevisPdfService : IDevisPdfService
                             c.RelativeColumn(2.2f);
                         });
 
-                        static IContainer Entete(IContainer c) =>
-                            c.Background(Vert).Padding(5).DefaultTextStyle(x => x.FontColor(Colors.White).Bold().FontSize(8));
+                        IContainer Entete(IContainer c) =>
+                            c.Background(principal).Padding(5).DefaultTextStyle(x => x.FontColor(Colors.White).Bold().FontSize(8));
 
                         table.Header(h =>
                         {
@@ -183,7 +183,7 @@ public class DevisPdfService : IDevisPdfService
                         Ligne("Total HT", M(d.TotalHT), gras: true);
                         Ligne("TVA", M(d.TotalTVA));
 
-                        c.Item().Background(Vert).Padding(8).Row(r =>
+                        c.Item().Background(principal).Padding(8).Row(r =>
                         {
                             r.RelativeItem().AlignRight().Text("TOTAL TTC").Bold().FontColor(Colors.White).FontSize(11);
                             r.ConstantItem(10);
@@ -232,12 +232,14 @@ public class DevisPdfService : IDevisPdfService
                 page.Footer().AlignCenter().Column(f =>
                 {
                     // Pied de page libre (abonnés payants)
-                    foreach (var l in CoordonneesPaiementPdf.Lignes(pied))
+                    // Défini par l'utilisateur, il remplace le nom de l'entreprise dans la ligne par défaut.
+                    var piedPerso = CoordonneesPaiementPdf.Lignes(pied).ToList();
+                    foreach (var l in piedPerso)
                         f.Item().AlignCenter().Text(l).FontSize(7.5f).FontColor(GrisTexte);
                     f.Item().AlignCenter().Text(t =>
                     {
                         t.DefaultTextStyle(x => x.FontSize(7).FontColor(GrisSoft));
-                        t.Span($"{nom} — Devis {d.Numero} — Page ");
+                        t.Span(piedPerso.Count > 0 ? $"Devis {d.Numero} — Page " : $"{nom} — Devis {d.Numero} — Page ");
                         t.CurrentPageNumber();
                         t.Span(" / ");
                         t.TotalPages();

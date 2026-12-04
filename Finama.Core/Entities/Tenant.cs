@@ -40,6 +40,16 @@ public class Tenant : BaseEntity
     // ─── Factures et devis : textes libres (abonnés payants) ──────────────────
     public string? DocumentEntete { get; set; }
     public string? DocumentPied { get; set; }
+    /// <summary>Couleur principale des factures et devis (#RRGGBB) ; vide : vert Finama.</summary>
+    public string? DocumentCouleur { get; set; }
+
+    // ─── Numérotation des devis (abonnés payants ; sinon DEV-2026-0001) ───────
+    /// <summary>Préfixe des devis (ex. « PRO », « MB-DV ») ; vide : « DEV ».</summary>
+    public string? DevisPrefixe { get; set; }
+    /// <summary>L'année figure dans le numéro et la séquence repart à 1 chaque année.</summary>
+    public bool DevisAvecAnnee { get; set; } = true;
+    /// <summary>Nombre de chiffres du compteur (3 à 6).</summary>
+    public int DevisChiffres { get; set; } = 4;
 
     /// <summary>Logo (data URL PNG/JPEG/WebP, 300 Ko max) : tickets de caisse, factures, en-tête.</summary>
     public string? LogoDataUrl { get; set; }

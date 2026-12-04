@@ -55,12 +55,24 @@ public static class RecuPdf
                     r.RelativeItem().AlignRight().Text(d.DateVente.ToString("dd/MM/yyyy HH:mm"));
                 });
                 c.Item().Text($"{d.Magasin} · {d.Caisse}").FontSize(7);
-                if (!string.IsNullOrWhiteSpace(d.Client)) c.Item().Text($"Client : {d.Client}").FontSize(7);
-                foreach (var detail in d.ClientDetails ?? [])
-                    c.Item().Text(detail).FontSize(7);
-                if (!string.IsNullOrWhiteSpace(d.LieuLivraison)) c.Item().Text($"Livraison : {d.LieuLivraison}").FontSize(7);
-                if (!string.IsNullOrWhiteSpace(d.Livreur)) c.Item().Text($"Livreur : {d.Livreur}").FontSize(7);
-                if (d.FraisLivraison > 0) c.Item().Text($"Frais de livraison : {M(d.FraisLivraison, d.Devise)}").FontSize(7);
+                if (!string.IsNullOrWhiteSpace(d.Client) || (d.ClientDetails?.Count ?? 0) > 0)
+                {
+                    // Bloc CLIENT : la personne qui achète (et reçoit la marchandise)
+                    c.Item().PaddingTop(3).Text("CLIENT").Bold().FontSize(7.5f);
+                    if (!string.IsNullOrWhiteSpace(d.Client)) c.Item().Text(d.Client!).FontSize(7);
+                    foreach (var detail in d.ClientDetails ?? [])
+                        c.Item().Text(detail).FontSize(7);
+                }
+                if (!string.IsNullOrWhiteSpace(d.Livreur) || !string.IsNullOrWhiteSpace(d.LieuLivraison) || d.FraisLivraison > 0)
+                {
+                    // Bloc LIVRAISON : le livreur qui apporte la commande, distinct du client
+                    c.Item().PaddingTop(3).Text("LIVRAISON").Bold().FontSize(7.5f);
+                    if (!string.IsNullOrWhiteSpace(d.Livreur)) c.Item().Text($"Livreur : {d.Livreur}").FontSize(7);
+                    if (!string.IsNullOrWhiteSpace(d.LieuLivraison)) c.Item().Text($"Adresse : {d.LieuLivraison}").FontSize(7);
+                    if (d.FraisLivraison > 0) c.Item().Text($"Frais de livraison : {M(d.FraisLivraison, d.Devise)}").FontSize(7);
+                    var aEncaisser = d.Paiements.Where(p => p.Mode == "Payé au livreur").Sum(p => p.Montant);
+                    if (aEncaisser > 0) c.Item().Text($"À encaisser par le livreur : {M(aEncaisser, d.Devise)}").FontSize(7).SemiBold();
+                }
                 if (!string.IsNullOrWhiteSpace(d.Note)) c.Item().Text($"Note : {d.Note}").FontSize(7).Italic();
                 if (d.EstAnnule) c.Item().AlignCenter().Text("*** TICKET ANNULÉ ***").Bold().FontColor(Colors.Red.Darken2);
 

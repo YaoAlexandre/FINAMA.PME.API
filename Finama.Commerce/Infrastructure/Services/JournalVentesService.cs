@@ -130,13 +130,16 @@ public class JournalVentesService : IJournalVentesService
         // ── Crédits accordés ce jour ──
         var credits = validees
             .Where(v => (v.LivreurId ?? v.ClientId).HasValue)   // livraison : le crédit est dû par le livreur
-            .Select(v => new { ClientId = (v.LivreurId ?? v.ClientId)!.Value, Credit = v.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant) })
+            .Select(v => new { ClientId = (v.LivreurId ?? v.ClientId)!.Value, Livraison = v.LivreurId.HasValue, Credit = v.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant) })
             .Where(x => x.Credit > 0)
-            .GroupBy(x => x.ClientId)
+            .GroupBy(x => (x.ClientId, x.Livraison))
             .Select(g =>
             {
-                var c = clients[g.Key];
-                return new CreditJourDto(g.Key, c.Nom, c.Telephone, g.Sum(x => x.Credit), c.SoldeCredit, c.PlafondCredit);
+                // Un livreur : l'argent des livraisons et son crédit personnel sont deux lignes distinctes
+                var c = clients[g.Key.ClientId];
+                return g.Key.Livraison
+                    ? new CreditJourDto(g.Key.ClientId, $"{c.Nom} (livraisons)", c.Telephone, g.Sum(x => x.Credit), c.SoldeLivreur, c.PlafondLivreur)
+                    : new CreditJourDto(g.Key.ClientId, c.Nom, c.Telephone, g.Sum(x => x.Credit), c.SoldeCredit, c.PlafondCredit);
             })
             .OrderByDescending(c => c.CreditDuJour)
             .ToList();

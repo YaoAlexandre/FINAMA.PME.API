@@ -144,6 +144,10 @@ namespace Finama.Commerce.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal>("PlafondLivreur")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int>("PointsFidelite")
                         .HasColumnType("int");
 
@@ -154,6 +158,10 @@ namespace Finama.Commerce.Migrations
                         .HasColumnType("rowversion");
 
                     b.Property<decimal>("SoldeCredit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("SoldeLivreur")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
@@ -979,6 +987,9 @@ namespace Finama.Commerce.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("Livraison")
                         .HasColumnType("bit");
 
                     b.Property<int>("Mode")

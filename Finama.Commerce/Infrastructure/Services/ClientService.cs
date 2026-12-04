@@ -12,8 +12,8 @@ public interface IClientService
     /// <summary>Encaisse tout ou partie de la dette d'un client (ventes à crédit) : diminue sa créance.</summary>
     Task<ReglementCreditDto> EncaisserCreditAsync(Guid id, EncaisserCreditRequest request, CancellationToken ct = default);
     Task<ClientDetailDto?> ObtenirAsync(Guid id, CancellationToken ct = default);
-    /// <summary>Ventes confiées à un livreur sur une période (par défaut : les 30 derniers jours).</summary>
-    Task<List<LivraisonDto>> LivraisonsAsync(Guid livreurId, DateTime? du, DateTime? au, CancellationToken ct = default);
+    /// <summary>Ventes confiées à un livreur (ou à tous si null) sur une période (par défaut : les 30 derniers jours).</summary>
+    Task<List<LivraisonDto>> LivraisonsAsync(Guid? livreurId, DateTime? du, DateTime? au, CancellationToken ct = default);
     Task<ClientDto> CreerAsync(SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> ModifierAsync(Guid id, SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> DefinirActifAsync(Guid id, bool actif, CancellationToken ct = default);
@@ -74,15 +74,15 @@ public class ClientService : IClientService
             .Where(r => r.ClientId == id)
             .OrderByDescending(r => r.DateReglement)
             .Take(20)
-            .Select(r => new ReglementCreditDto(r.Id, r.Montant, r.Mode, r.Reference, r.DateReglement, r.SoldeApres))
+            .Select(r => new ReglementCreditDto(r.Id, r.Montant, r.Mode, r.Reference, r.DateReglement, r.SoldeApres, r.Livraison))
             .ToListAsync(ct);
 
         return new ClientDetailDto(Vers(client), totalAchats, achats, fidelite, reglements);
     }
 
-    public async Task<List<LivraisonDto>> LivraisonsAsync(Guid livreurId, DateTime? du, DateTime? au, CancellationToken ct = default)
+    public async Task<List<LivraisonDto>> LivraisonsAsync(Guid? livreurId, DateTime? du, DateTime? au, CancellationToken ct = default)
     {
-        if (!await _db.Clients.AnyAsync(c => c.Id == livreurId, ct))
+        if (livreurId is { } lid && !await _db.Clients.AnyAsync(c => c.Id == lid, ct))
             throw new NotFoundException("Livreur introuvable.");
 
         var fin = (au ?? DateTime.UtcNow).Date.AddDays(1);          // jour de fin inclus
@@ -90,25 +90,27 @@ public class ClientService : IClientService
         if (fin <= debut) throw new BusinessRuleException("La période choisie est invalide.");
 
         var ventes = await _db.Ventes.AsNoTracking()
-            .Where(v => v.LivreurId == livreurId && v.DateVente >= debut && v.DateVente < fin)
+            .Where(v => v.LivreurId != null && (livreurId == null || v.LivreurId == livreurId) && v.DateVente >= debut && v.DateVente < fin)
             .OrderByDescending(v => v.DateVente)
-            .Take(500)
+            .Take(1000)
             .Select(v => new
             {
-                v.Id, v.NumeroTicket, v.DateVente, v.Statut, v.ClientId, v.LieuLivraison, v.TotalTTC, v.FraisLivraison,
+                v.Id, v.NumeroTicket, v.DateVente, v.Statut, v.ClientId, v.LivreurId, v.LieuLivraison, v.TotalTTC, v.FraisLivraison,
                 Credit = v.Paiements.Where(p => p.Mode == ModePaiement.Credit).Sum(p => p.Montant)
             })
             .ToListAsync(ct);
 
-        var ids = ventes.Where(v => v.ClientId.HasValue).Select(v => v.ClientId!.Value).Distinct().ToList();
+        var ids = ventes.Where(v => v.ClientId.HasValue).Select(v => v.ClientId!.Value)
+            .Concat(ventes.Select(v => v.LivreurId!.Value)).Distinct().ToList();
         var clients = await _db.Clients.AsNoTracking().Where(c => ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, c => new { c.Nom, c.Telephone }, ct);
 
         return ventes.Select(v =>
         {
             var c = v.ClientId is { } cid && clients.TryGetValue(cid, out var x) ? x : null;
+            var l = clients.TryGetValue(v.LivreurId!.Value, out var y) ? y : null;
             return new LivraisonDto(v.Id, v.NumeroTicket, v.DateVente, v.Statut, c?.Nom, c?.Telephone, v.LieuLivraison,
-                                    v.TotalTTC, v.FraisLivraison, v.Credit);
+                                    v.TotalTTC, v.FraisLivraison, v.Credit, v.LivreurId, l?.Nom);
         }).ToList();
     }
 
@@ -126,12 +128,17 @@ public class ClientService : IClientService
         {
             var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == id, ct)
                 ?? throw new NotFoundException("Client introuvable.");
-            if (client.SoldeCredit <= 0)
-                throw new BusinessRuleException($"{client.Nom} ne doit rien.");
-            if (montant > client.SoldeCredit)
-                throw new BusinessRuleException($"Le montant dépasse ce que doit {client.Nom} ({client.SoldeCredit:N0}).");
+            // Livreur : l'argent des livraisons et son crédit personnel sont deux dettes distinctes
+            var livraison = request.Livraison ?? (client.EstLivreur && client.SoldeLivreur > 0);
+            var du = livraison ? client.SoldeLivreur : client.SoldeCredit;
+            var quoi = livraison ? "au titre des livraisons" : "à crédit";
+            if (du <= 0)
+                throw new BusinessRuleException($"{client.Nom} ne doit rien {quoi}.");
+            if (montant > du)
+                throw new BusinessRuleException($"Le montant dépasse ce que doit {client.Nom} {quoi} ({du:N0}).");
 
-            client.SoldeCredit -= montant;
+            if (livraison) client.SoldeLivreur -= montant;
+            else client.SoldeCredit -= montant;
             var reglement = new ReglementCredit
             {
                 TenantId = _currentUser.TenantId,
@@ -140,13 +147,14 @@ public class ClientService : IClientService
                 Mode = request.Mode,
                 Reference = reference,
                 DateReglement = DateTime.UtcNow,
-                SoldeApres = client.SoldeCredit,
-                UtilisateurId = _currentUser.UserId
+                SoldeApres = livraison ? client.SoldeLivreur : client.SoldeCredit,
+                UtilisateurId = _currentUser.UserId,
+                Livraison = livraison
             };
             _db.ReglementsCredit.Add(reglement);
             await _db.SaveChangesAsync(ct);
 
-            return new ReglementCreditDto(reglement.Id, reglement.Montant, reglement.Mode, reglement.Reference, reglement.DateReglement, reglement.SoldeApres);
+            return new ReglementCreditDto(reglement.Id, reglement.Montant, reglement.Mode, reglement.Reference, reglement.DateReglement, reglement.SoldeApres, reglement.Livraison);
         }, ct);
     }
 
@@ -177,6 +185,7 @@ public class ClientService : IClientService
             Nif = v.Nif,
             PlafondCredit = v.Plafond,
             EstLivreur = request.EstLivreur,
+            PlafondLivreur = request.EstLivreur ? v.PlafondLivreur : 0,
             DateCreation = DateTime.UtcNow,
             EstActif = true
         };
@@ -198,6 +207,10 @@ public class ClientService : IClientService
 
         if (v.Plafond < client.SoldeCredit && v.Plafond > 0)
             throw new BusinessRuleException($"Le plafond ne peut pas être inférieur à la créance en cours ({client.SoldeCredit:N0}).");
+        if (!request.EstLivreur && client.SoldeLivreur > 0)
+            throw new BusinessRuleException($"{client.Nom} doit encore {client.SoldeLivreur:N0} au titre des livraisons : encaissez-le avant de retirer « livreur ».");
+        if (request.EstLivreur && v.PlafondLivreur < client.SoldeLivreur && v.PlafondLivreur > 0)
+            throw new BusinessRuleException($"Le plafond des livraisons ne peut pas être inférieur à ce qu'il doit déjà ({client.SoldeLivreur:N0}).");
 
         client.Nom = v.Nom;
         client.Type = request.Type;
@@ -207,6 +220,7 @@ public class ClientService : IClientService
         client.Nif = v.Nif;
         client.PlafondCredit = v.Plafond;
         client.EstLivreur = request.EstLivreur;
+        client.PlafondLivreur = request.EstLivreur ? v.PlafondLivreur : 0;
 
         await _db.SaveChangesAsync(ct);
         return Vers(client);
@@ -222,7 +236,7 @@ public class ClientService : IClientService
         return Vers(client);
     }
 
-    private sealed record ClientValide(string Nom, string? Telephone, string? Email, string? Adresse, string? Nif, decimal Plafond);
+    private sealed record ClientValide(string Nom, string? Telephone, string? Email, string? Adresse, string? Nif, decimal Plafond, decimal PlafondLivreur);
 
     /// <summary>Contrôle et normalise toutes les zones (téléphone E.164, e-mail, longueurs, plafond).</summary>
     private static ClientValide Valider(SaveClientRequest r)
@@ -235,7 +249,8 @@ public class ClientService : IClientService
                 ValidationContact.Email(r.Email),
                 ValidationContact.Texte(r.Adresse, ValidationContact.AdresseMax, "Adresse"),
                 ValidationContact.Nif(r.Nif),
-                ValidationContact.MontantPositif(r.PlafondCredit, "Plafond de crédit"));
+                ValidationContact.MontantPositif(r.PlafondCredit, "Plafond de crédit"),
+                ValidationContact.MontantPositif(r.PlafondLivreur, "Plafond des livraisons"));
         }
         catch (ArgumentException ex)
         {
@@ -247,5 +262,5 @@ public class ClientService : IClientService
 
     private static ClientDto Vers(Client c) => new(
         c.Id, c.Code, c.Nom, c.Type, c.Telephone, c.Email, c.Adresse, c.Nif,
-        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur);
+        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur, c.SoldeLivreur, c.PlafondLivreur);
 }

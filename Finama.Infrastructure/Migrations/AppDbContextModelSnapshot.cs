@@ -447,7 +447,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("11111111-1111-1111-1111-111111111111"),
                             Code = "USD",
-                            CreatedAt = new DateTime(2026, 12, 4, 18, 5, 4, 43, DateTimeKind.Utc).AddTicks(9558),
+                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 368, DateTimeKind.Utc).AddTicks(3337),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -459,7 +459,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("22222222-2222-2222-2222-222222222222"),
                             Code = "XOF",
-                            CreatedAt = new DateTime(2026, 12, 4, 18, 5, 4, 70, DateTimeKind.Utc).AddTicks(9046),
+                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8030),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -471,7 +471,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("33333333-3333-3333-3333-333333333333"),
                             Code = "EUR",
-                            CreatedAt = new DateTime(2026, 12, 4, 18, 5, 4, 70, DateTimeKind.Utc).AddTicks(9208),
+                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8172),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -483,7 +483,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("44444444-4444-4444-4444-444444444444"),
                             Code = "GHS",
-                            CreatedAt = new DateTime(2026, 12, 4, 18, 5, 4, 70, DateTimeKind.Utc).AddTicks(9223),
+                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8188),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -495,7 +495,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("55555555-5555-5555-5555-555555555555"),
                             Code = "NGN",
-                            CreatedAt = new DateTime(2026, 12, 4, 18, 5, 4, 70, DateTimeKind.Utc).AddTicks(9231),
+                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8199),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -1769,10 +1769,22 @@ namespace Finama.Infrastructure.Migrations
                     b.Property<DateTime>("DateCreation")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("DevisAvecAnnee")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("DevisChiffres")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DevisPrefixe")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("DeviseBase")
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("DocumentCouleur")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("DocumentEntete")
                         .HasColumnType("nvarchar(max)");

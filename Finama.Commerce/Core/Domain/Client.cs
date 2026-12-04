@@ -25,10 +25,15 @@ namespace Finama.Commerce.Core.Domain
         public bool EstActif { get; set; } = true;
 
         /// <summary>
-        /// Livreur : il prend les commandes de plusieurs clients (vente à crédit à son nom) et règle plus tard
-        /// (« Encaisser la dette »). Apparaît dans la liste des livreurs avec ce qu'il doit.
+        /// Livreur : il emporte les commandes des clients ; ce qui lui est « payé au livreur » s'ajoute à SoldeLivreur,
+        /// qu'il régularise ensuite (« Encaisser »). Il peut aussi acheter pour lui (SoldeCredit, comme tout client).
         /// </summary>
         public bool EstLivreur { get; set; }
+
+        /// <summary>Livreur : argent des livraisons « payées au livreur » qu'il doit rapporter, distinct de son crédit client personnel.</summary>
+        public decimal SoldeLivreur { get; set; }
+        /// <summary>Livreur : montant maximum qu'il peut avoir à rapporter (0 = livraisons payées au livreur interdites).</summary>
+        public decimal PlafondLivreur { get; set; }
 
         /// <summary>
         /// Concurrence optimiste : deux caisses qui vendent au même client ne peuvent plus écraser
@@ -64,6 +69,8 @@ namespace Finama.Commerce.Core.Domain
         public DateTime DateReglement { get; set; }
         public decimal SoldeApres { get; set; }
         public Guid UtilisateurId { get; set; }
+        /// <summary>Vrai : versement d'un livreur (diminue SoldeLivreur) ; faux : règlement de son crédit client.</summary>
+        public bool Livraison { get; set; }
     }
 }
 
@@ -84,6 +91,8 @@ namespace Finama.Commerce.Infrastructure.Configurations
             builder.Property(c => c.Nif).HasMaxLength(50);
             builder.Property(c => c.PlafondCredit).HasPrecision(18, 2);
             builder.Property(c => c.SoldeCredit).HasPrecision(18, 2);
+            builder.Property(c => c.SoldeLivreur).HasPrecision(18, 2);
+            builder.Property(c => c.PlafondLivreur).HasPrecision(18, 2);
 
             builder.HasIndex(c => new { c.TenantId, c.Code }).IsUnique();
             builder.HasIndex(c => new { c.TenantId, c.Telephone });
