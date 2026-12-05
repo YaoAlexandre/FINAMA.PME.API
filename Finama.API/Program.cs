@@ -100,6 +100,7 @@ builder.Services.AddScoped<IImmobilisationsService, ImmobilisationsService>();
 builder.Services.AddScoped<ILettrageService, LettrageService>();
 builder.Services.AddScoped<IRapprochementService, RapprochementService>();
 builder.Services.AddScoped<ITvaService, TvaService>();
+builder.Services.AddScoped<IAutorisationRemiseService, AutorisationRemiseService>();
 builder.Services.AddScoped<ILiaisonComptableService, LiaisonComptableService>();
 builder.Services.AddScoped<IValidator<CreerEcritureRequest>, CreerEcritureValidator>();
 

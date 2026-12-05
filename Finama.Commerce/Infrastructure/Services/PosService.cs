@@ -140,9 +140,10 @@ public class PosService : IPosService
     {
         // Le PIN est vérifié HORS transaction : un PIN faux lève une exception qui annule la transaction de vente,
         // et le compteur d'échecs (verrouillage) serait annulé avec elle. Ici il est enregistré immédiatement.
-        Guid? superviseurValideId = null;
+        // Remise au-delà du seuil : validée par le gérant (vérifié par l'API, comme l'annulation) ou, à défaut, par PIN.
+        Guid? superviseurValideId = options?.RemiseAutoriseeParId;
         var parametresPrealables = await _db.ParametresOuDefautAsync(ct);
-        if (request.Lignes != null && request.Lignes.Any(l => (l.RemisePourcent ?? 0) > parametresPrealables.SeuilRemiseSansPinPourcent))
+        if (superviseurValideId == null && request.Lignes != null && request.Lignes.Any(l => (l.RemisePourcent ?? 0) > parametresPrealables.SeuilRemiseSansPinPourcent))
             superviseurValideId = await VerifierSuperviseurAsync(request.Autorisation, ct);
 
         return await _db.ExecuterAsync(async () =>
@@ -249,7 +250,21 @@ public class PosService : IPosService
 
                 // ── Prix & remise : le prix vient TOUJOURS du serveur ──
                 var puTTC = produit.PrixVenteTTC;
+                var brutTTC = MoneyMath.Arrondir(puTTC * l.Quantite);
                 var remisePct = l.RemisePourcent ?? 0;
+
+                // Remise en montant (« on vous enlève 500 F ») : convertie en % pour les contrôles de seuil et de maximum
+                var remiseFixe = l.RemiseMontant ?? 0;
+                if (remiseFixe < 0)
+                    throw new BusinessRuleException("Remise invalide.");
+                if (remiseFixe > 0)
+                {
+                    if (remisePct > 0)
+                        throw new BusinessRuleException("Une ligne a une remise en % et en montant : gardez l'une des deux.");
+                    if (remiseFixe > brutTTC)
+                        throw new BusinessRuleException($"La remise sur « {produit.Libelle} » dépasse son montant.");
+                    remisePct = brutTTC == 0 ? 0 : Math.Round(remiseFixe / brutTTC * 100m, 2, MidpointRounding.AwayFromZero);
+                }
 
                 if (remisePct < 0 || remisePct > parametres.RemiseMaxPourcent)
                     throw new BusinessRuleException($"Remise refusée : maximum {parametres.RemiseMaxPourcent}%.");
@@ -257,12 +272,13 @@ public class PosService : IPosService
                 if (remisePct > parametres.SeuilRemiseSansPinPourcent)
                 {
                     if (superviseurValideId == null)
-                        throw new BusinessRuleException($"Une remise de {remisePct}% nécessite la validation d'un superviseur.");
+                        throw new BusinessRuleException($"Une remise de {remisePct}% doit être validée par le gérant.");
                     vente.RemiseAutoriseeParId = superviseurValideId;
                 }
 
-                var prixApresRemise = puTTC * (1 - remisePct / 100m);
-                var mtTTC = MoneyMath.Arrondir(prixApresRemise * l.Quantite);
+                var mtTTC = remiseFixe > 0
+                    ? MoneyMath.Arrondir(brutTTC - remiseFixe)
+                    : MoneyMath.Arrondir(puTTC * (1 - remisePct / 100m) * l.Quantite);
                 var (mtHT, mtTVA) = MoneyMath.Decomposer(mtTTC, produit.TauxTva);
                 var remiseMontant = MoneyMath.Arrondir(puTTC * l.Quantite - mtTTC);
 
@@ -495,7 +511,7 @@ public class PosService : IPosService
     private async Task<Guid> VerifierSuperviseurAsync(AutorisationSuperviseurDto? autorisation, CancellationToken ct)
     {
         if (autorisation == null || string.IsNullOrWhiteSpace(autorisation.Pin))
-            throw new BusinessRuleException("Cette remise nécessite la validation d'un superviseur (PIN).");
+            throw new BusinessRuleException("Cette remise doit être validée par le gérant.");
 
         var maintenant = DateTime.UtcNow;
         var superviseur = await _db.SuperviseurPins

@@ -3,6 +3,7 @@ using Finama.Commerce.Core.DTOs;
 using Finama.Commerce.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Finama.API.Controllers;
 
@@ -14,12 +15,14 @@ public class PosController : ControllerBase
     private readonly IPosService _posService;
     private readonly ILiaisonComptableService _liaison;
     private readonly ILogger<PosController> _log;
+    private readonly IAutorisationRemiseService _remises;
 
-    public PosController(IPosService posService, ILiaisonComptableService liaison, ILogger<PosController> log)
+    public PosController(IPosService posService, ILiaisonComptableService liaison, ILogger<PosController> log, IAutorisationRemiseService remises)
     {
         _posService = posService;
         _liaison = liaison;
         _log = log;
+        _remises = remises;
     }
 
     /// <summary>Caisses d'un point de vente (crée « Caisse 1 » au premier accès).</summary>
@@ -41,7 +44,24 @@ public class PosController : ControllerBase
 
     [HttpPost("ventes")]
     public async Task<IActionResult> CreerVente([FromBody] CreerVenteRequest request, CancellationToken ct)
-        => Ok(await _posService.CreerVenteAsync(request, ct));
+    {
+        var remiseAutoriseePar = await _remises.AutoriseParAsync(User, request, ct);
+        var options = remiseAutoriseePar is null ? null : new OptionsVente(false, null, null, remiseAutoriseePar);
+        return Ok(await _posService.CreerVenteAsync(request, ct, options));
+    }
+
+    /// <summary>Le gérant valide sur la caisse une remise au-delà du seuil : jeton valable pour ce ticket seulement.</summary>
+    [HttpPost("remises/autoriser")]
+    [EnableRateLimiting("auth")]   // limite les essais de mot de passe du gérant
+    public async Task<IActionResult> AutoriserRemise([FromBody] AutoriserRemiseRequest request, CancellationToken ct)
+    {
+        var (jeton, gerant, erreur) = await _remises.AutoriserAsync(User, request.GerantEmail, request.GerantMotDePasse, request.ClientRequestId, ct);
+        return jeton is null
+            ? StatusCode(StatusCodes.Status403Forbidden, new { message = erreur })
+            : Ok(new { jeton, gerant });
+    }
+
+    public record AutoriserRemiseRequest(Guid ClientRequestId, string GerantEmail, string GerantMotDePasse);
 
     // ⚠️ Ne reçoit plus l'entité ClotureCaisse : le client ne déclare que ses montants comptés.
     [HttpPost("sessions/cloturer")]

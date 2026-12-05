@@ -18,11 +18,13 @@ public record RapportZDto(Guid SessionId, string Caisse, Guid CaissierId, DateTi
 
 /// <summary>Un superviseur choisi à l'écran + son PIN : le verrouillage après échecs se fait par superviseur.</summary>
 public record AutorisationSuperviseurDto(Guid SuperviseurId, string Pin);
-public record VenteLigneRequest(Guid ProduitId, decimal Quantite, decimal? RemisePourcent);
+/// <param name="RemiseMontant">Remise en FCFA sur la ligne (à la place de RemisePourcent).</param>
+public record VenteLigneRequest(Guid ProduitId, decimal Quantite, decimal? RemisePourcent, decimal? RemiseMontant = null);
 public record PaiementRequest(ModePaiement Mode, decimal Montant, string? Operateur, string? Reference);
 public record CreerVenteRequest(Guid ClientRequestId, Guid SessionCaisseId, Guid? ClientId, IReadOnlyList<VenteLigneRequest> Lignes,
                                 IReadOnlyList<PaiementRequest> Paiements, AutorisationSuperviseurDto? Autorisation,
-                                string? Note = null, Guid? LivreurId = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
+                                string? Note = null, Guid? LivreurId = null, string? LieuLivraison = null, decimal FraisLivraison = 0,
+                                string? JetonRemise = null);
 //public record AnnulerVenteRequest(Guid SuperviseurId, string Pin, string Motif);
 
 public record TicketLigneDto(Guid ProduitId, string Libelle, string? CodeBarres, decimal Quantite, decimal PrixUnitaireTTC,

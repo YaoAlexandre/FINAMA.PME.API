@@ -59,7 +59,7 @@ public static class PermissionsFinama
         new(Perm.VentesFacturer, "VENTES", "Facturer un devis", "Transformer un devis accepté en facture."),
 
         new(Perm.CaisseVendre, "CAISSE", "Tenir la caisse", "Ouvrir et clôturer sa caisse, vendre, encaisser, créer des clients fidélité."),
-        new(Perm.CaisseAnnuler, "CAISSE", "Annuler un ticket", "Annuler un ticket sans validation du gérant, et valider les annulations des caissiers."),
+        new(Perm.CaisseAnnuler, "CAISSE", "Annuler un ticket et accorder des remises", "Annuler un ticket ou accorder une remise au-delà du seuil sans validation du gérant, et valider celles des caissiers."),
         new(Perm.CaisseFinJournee, "CAISSE", "Fin de journée", "Voir les encaissements, écarts de caisse et marges du jour."),
 
         new(Perm.StockConsulter, "STOCK", "Consulter le stock", "Voir articles, prix et niveaux de stock."),
