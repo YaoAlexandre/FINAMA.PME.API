@@ -154,6 +154,8 @@ public class StockService : IStockService
             throw new BusinessRuleException("Indiquez une quantité à ajouter ou à retirer.");
         if (string.IsNullOrWhiteSpace(request.Commentaire))
             throw new BusinessRuleException("Le motif de l'ajustement est obligatoire.");
+        if (request.Motif == MotifAjustement.Marketing && request.Delta > 0)
+            throw new BusinessRuleException("Un testeur ou produit marketing ne peut que sortir du stock : indiquez une quantité négative.");
 
         var magasin = await ResoudreMagasinAsync(request.MagasinId, ct);
         var produit = await ChargerProduitStockableAsync(request.ProduitId, ct);
@@ -209,6 +211,7 @@ public class StockService : IStockService
                 ProduitId = produit.Id,
                 LotId = lot?.Id,
                 Type = TypeMouvementAjustement(request.Motif, request.Delta),
+                CoutUnitaire = request.Delta < 0 ? produit.PrixAchatMoyen : null,   // valeur de la sortie (testeurs, casse…) au coût moyen
                 Quantite = request.Delta,
                 StockApres = stock.Quantite,
                 Motif = request.Commentaire.Trim(),
@@ -600,6 +603,7 @@ public class StockService : IStockService
         (_, true) => TypeMouvement.EntreeAjustement,
         (MotifAjustement.Casse, false) => TypeMouvement.SortieCasse,
         (MotifAjustement.Peremption, false) => TypeMouvement.SortiePeremption,
+        (MotifAjustement.Marketing, false) => TypeMouvement.SortieMarketing,
         _ => TypeMouvement.SortieAjustement
     };
 }

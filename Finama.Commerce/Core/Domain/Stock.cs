@@ -37,7 +37,8 @@ public enum TypeMouvement
 {
     EntreeInitiale = 1, EntreeAchat = 2, EntreeRetourClient = 3, EntreeAjustement = 4, EntreeTransfert = 5,
     SortieVente = 10, SortieRetourFournisseur = 11, SortieCasse = 12, SortiePeremption = 13,
-    SortieAjustement = 14, SortieTransfert = 15, SortiePilonnage = 16
+    SortieAjustement = 14, SortieTransfert = 15, SortiePilonnage = 16,
+    SortieMarketing = 17   // testeur, cadeau client, échantillon : sort du stock sans être vendu
 }
 
 /// <summary>Journal des mouvements : insertion seule (jamais modifié ni supprimé). Quantité signée : + entrée, − sortie.</summary>

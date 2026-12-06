@@ -12,7 +12,7 @@ public record MouvementDto(Guid Id, DateTime DateMouvement, Guid MagasinId, Guid
 public record AlerteReapproDto(Guid ProduitId, string Reference, string Libelle, decimal StockActuel, decimal SeuilReappro, decimal QuantiteSuggeree);
 public record AlertePeremptionDto(Guid LotId, Guid ProduitId, string Libelle, string NumeroLot, DateOnly DatePeremption, decimal QuantiteRestante, int JoursRestants);
 
-public enum MotifAjustement { Correction = 0, Casse = 1, Peremption = 2 }
+public enum MotifAjustement { Correction = 0, Casse = 1, Peremption = 2, Marketing = 3 }   // Marketing : testeur, cadeau, échantillon (sortie à 0, hors ventes)
 
 /// <summary>Delta signé : + ajoute au stock, − retire. Les ajustements négatifs de produits à lots visent un lot précis.</summary>
 public record AjusterStockRequest(Guid MagasinId, Guid ProduitId, Guid? LotId, decimal Delta, MotifAjustement Motif, string Commentaire);

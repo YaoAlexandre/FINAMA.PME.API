@@ -21,7 +21,9 @@ public class PermissionsCommerceMiddleware
         new("/api/commerce/clients/import", [Perm.ClientsImporter, Perm.AdminParametres], [Perm.ClientsImporter, Perm.AdminParametres]),   // import Excel en masse : droit dédié (ou paramètres entreprise)
         new("/api/commerce/clients", [Perm.CaisseVendre, Perm.VentesDevis], [Perm.CaisseVendre]),
         new("/api/commerce/credits", [Perm.CaisseFinJournee], [Perm.CaisseFinJournee]),   // encaisser la dette d'un client / livreur
+        new("/api/commerce/rapports", [Perm.CaisseFinJournee], null),   // rapports (ventes par canal…) : chiffre d'affaires visible
         new("/api/commerce/stock/import", [Perm.StockGerer], [Perm.StockGerer]),   // import Excel des articles et du stock
+        new("/api/commerce/stock/mouvements", [Perm.StockGerer, Perm.StockInventaire, Perm.CaisseFinJournee], null),   // entrées et sorties de stock (valeurs au coût)
         new("/api/commerce/stock/inventaires", [Perm.StockConsulter, Perm.StockInventaire], [Perm.StockInventaire]),
         new("/api/commerce/stock", [Perm.StockConsulter, Perm.CaisseVendre], [Perm.StockGerer]),
         new("/api/commerce/produits", [Perm.StockConsulter, Perm.CaisseVendre, Perm.VentesDevis], [Perm.StockGerer]),
@@ -30,6 +32,7 @@ public class PermissionsCommerceMiddleware
         new("/api/commerce/magasins", [Perm.StockConsulter, Perm.CaisseVendre], [Perm.AdminParametres]),
         new("/api/commerce/parametres", [Perm.StockConsulter, Perm.CaisseVendre], [Perm.AdminParametres]),
         new("/api/exports/fin-journee", [Perm.CaisseFinJournee], null),
+        new("/api/exports/mouvements-stock", [Perm.StockGerer, Perm.StockInventaire, Perm.CaisseFinJournee], null),
         new("/api/exports/stocks", [Perm.StockConsulter], null),
         new("/api/exports/inventaires", [Perm.StockConsulter, Perm.StockInventaire], null),
         new("/api/exports/clients", [Perm.CaisseVendre, Perm.VentesDevis], null),

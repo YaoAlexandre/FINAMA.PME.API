@@ -540,6 +540,48 @@ public class ExportsController : ControllerBase
         return Fichier(xl, $"Stock_{DateTime.Today:yyyy-MM-dd}");
     }
 
+    /// <summary>Entrées et sorties de stock d'une période : récapitulatif par type puis détail (droits : PermissionsCommerceMiddleware).</summary>
+    [HttpGet("mouvements-stock")]
+    public async Task<IActionResult> MouvementsStock([FromQuery] DateOnly? du, [FromQuery] DateOnly? au, [FromQuery] Guid? magasinId, [FromQuery] string? format = null)
+    {
+        var fin = au ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var debut = du ?? fin;
+        Finama.Commerce.Core.DTOs.MouvementsStockDto r;
+        try { r = await Services.RapportMouvementsStock.ObtenirAsync(_commerce, _db, debut, fin, magasinId); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+
+        var periode = debut == fin ? $"Journée du {debut:dd/MM/yyyy}" : $"Du {debut:dd/MM/yyyy} au {fin:dd/MM/yyyy}";
+        if (r.Magasin is not null) periode += $" · {r.Magasin}";
+
+        using var xl = await EditionAsync(format);
+        var recap = xl.AjouterFeuille("Récapitulatif", "Entrées et sorties de stock", periode,
+        [
+            new("Sens", 10), new("Type", 30), new("Mouvements", 12, FormatColonne.Entier),
+            new("Quantité", 12, FormatColonne.Quantite), new("Valeur au coût", 16, FormatColonne.Montant),
+        ]);
+        recap.AjouterSection("ENTRÉES");
+        foreach (var t in r.Totaux.Where(t => t.Sens == "E")) recap.AjouterLigne("Entrée", t.TypeLibelle, t.NbLignes, t.Quantite, t.Valeur);
+        recap.AjouterLigneTotal("", "Total entrées", null, r.QuantiteEntrees, r.ValeurEntrees);
+        recap.AjouterSection("SORTIES");
+        foreach (var t in r.Totaux.Where(t => t.Sens == "S")) recap.AjouterLigne("Sortie", t.TypeLibelle, t.NbLignes, t.Quantite, t.Valeur);
+        recap.AjouterLigneTotal("", "Total sorties", null, r.QuantiteSorties, r.ValeurSorties);
+        if (r.Tronque) recap.AjouterNote($"Détail limité aux {Services.RapportMouvementsStock.LignesMax} derniers mouvements : choisissez une période plus courte.");
+        recap.Terminer(filtres: false);
+
+        var detail = xl.AjouterFeuille("Détail", "Détail des mouvements", periode,
+        [
+            new("Date", 17, FormatColonne.DateHeure), new("Sens", 8), new("Type", 24), new("Article", 32), new("Référence", 16),
+            new("Quantité", 11, FormatColonne.Quantite), new("Coût unitaire", 13, FormatColonne.Montant), new("Valeur", 14, FormatColonne.Montant),
+            new("Stock après", 12, FormatColonne.Quantite), new("Détail / motif", 34), new("Par", 20), new("Magasin", 18),
+        ]);
+        foreach (var l in r.Lignes.OrderBy(l => l.Date))
+            detail.AjouterLigne(l.Date, l.Sens == "E" ? "Entrée" : "Sortie", l.TypeLibelle, l.Article, l.Reference,
+                l.Quantite, l.CoutUnitaire, l.Valeur, l.StockApres, l.Detail, l.Par, l.Magasin);
+        detail.Terminer();
+
+        return Fichier(xl, debut == fin ? $"MouvementsStock_{debut:yyyy-MM-dd}" : $"MouvementsStock_{debut:yyyy-MM-dd}_{fin:yyyy-MM-dd}");
+    }
+
     /// <summary>Feuille d'inventaire : théorique, compté, écart et valeur de l'écart.</summary>
     [HttpGet("inventaires/{inventaireId:guid}")]
     [Authorize(Policy = Policies.Commercial)]
