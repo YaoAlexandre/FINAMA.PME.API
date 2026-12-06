@@ -24,7 +24,7 @@ public record PaiementRequest(ModePaiement Mode, decimal Montant, string? Operat
 public record CreerVenteRequest(Guid ClientRequestId, Guid SessionCaisseId, Guid? ClientId, IReadOnlyList<VenteLigneRequest> Lignes,
                                 IReadOnlyList<PaiementRequest> Paiements, AutorisationSuperviseurDto? Autorisation,
                                 string? Note = null, Guid? LivreurId = null, string? LieuLivraison = null, decimal FraisLivraison = 0,
-                                string? JetonRemise = null);
+                                string? JetonRemise = null, Guid? CommandeId = null);
 //public record AnnulerVenteRequest(Guid SuperviseurId, string Pin, string Motif);
 
 public record TicketLigneDto(Guid ProduitId, string Libelle, string? CodeBarres, decimal Quantite, decimal PrixUnitaireTTC,

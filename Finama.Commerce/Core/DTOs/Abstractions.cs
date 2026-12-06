@@ -41,6 +41,8 @@ public interface ICommerceDbContext
     DbSet<Client> Clients { get; }
     DbSet<MouvementFidelite> MouvementsFidelite { get; }
     DbSet<ReglementCredit> ReglementsCredit { get; }
+    DbSet<Commande> Commandes { get; }
+    DbSet<CommandeLigne> CommandeLignes { get; }
 }
 
 /// <summary>Journal d'audit sécurité. Module 6 : implémentation append-only sur une connexion distincte (survit aux rollbacks).</summary>

@@ -1,3 +1,4 @@
+using Finama.Core.Entities;
 using Finama.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +8,7 @@ namespace Finama.API.Controllers;
 /// <summary>Activité des entreprises clientes et relance des inactifs (espace SuperAdmin).</summary>
 [ApiController]
 [Route("api/superadmin")]
-[Authorize(Roles = "SuperAdmin")]
+[Authorize(Roles = RolesPlateforme.Equipe)]   // équipe Finama ; les actions sensibles exigent en plus « SuperAdmin »
 public class ActiviteClientsController : ControllerBase
 {
     private readonly IActiviteClientsService _activite;

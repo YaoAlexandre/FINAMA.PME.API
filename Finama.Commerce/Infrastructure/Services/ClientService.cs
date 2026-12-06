@@ -17,6 +17,8 @@ public interface IClientService
     Task<ClientDto> CreerAsync(SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> ModifierAsync(Guid id, SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> DefinirActifAsync(Guid id, bool actif, CancellationToken ct = default);
+    /// <summary>Import d'un fichier clients : aperçu (confirmer = false) ou création des lignes valides.</summary>
+    Task<ResultatImportDto> ImporterAsync(IReadOnlyList<LigneClientImport> lignes, List<string> colonnes, bool confirmer, CancellationToken ct = default);
 }
 
 public class ClientService : IClientService
@@ -182,6 +184,8 @@ public class ClientService : IClientService
             Telephone = tel,
             Email = v.Email,
             Adresse = v.Adresse,
+            Canal = v.Canal,
+            Commentaire = v.Commentaire,
             Nif = v.Nif,
             PlafondCredit = v.Plafond,
             EstLivreur = request.EstLivreur,
@@ -217,6 +221,8 @@ public class ClientService : IClientService
         client.Telephone = tel;
         client.Email = v.Email;
         client.Adresse = v.Adresse;
+        client.Canal = v.Canal;
+        client.Commentaire = v.Commentaire;
         client.Nif = v.Nif;
         client.PlafondCredit = v.Plafond;
         client.EstLivreur = request.EstLivreur;
@@ -236,7 +242,92 @@ public class ClientService : IClientService
         return Vers(client);
     }
 
-    private sealed record ClientValide(string Nom, string? Telephone, string? Email, string? Adresse, string? Nif, decimal Plafond, decimal PlafondLivreur);
+    public async Task<ResultatImportDto> ImporterAsync(IReadOnlyList<LigneClientImport> lignes, List<string> colonnes, bool confirmer, CancellationToken ct = default)
+    {
+        // Déjà dans Finama : même téléphone, ou même nom pour un client sans téléphone
+        var existants = await _db.Clients.Select(c => new { c.Telephone, c.Nom }).ToListAsync(ct);
+        var telephones = existants.Where(c => c.Telephone != null).Select(c => c.Telephone!).ToHashSet();
+        var noms = existants.Select(c => c.Nom.Trim().ToLowerInvariant()).ToHashSet();
+        var telsFichier = new HashSet<string>();
+        var nomsFichier = new HashSet<string>();
+
+        var resultat = new List<LigneImportDto>();
+        var aCreer = new List<(int Index, ClientValide V)>();
+
+        foreach (var l in lignes)
+        {
+            var details = string.Join(" · ", new[] { l.Telephone, l.Canal, l.Adresse }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+            ClientValide v;
+            try
+            {
+                v = Valider(new SaveClientRequest(l.Nom ?? "", TypeClient.Particulier, l.Telephone, l.Email, l.Adresse, null, 0,
+                    Canal: l.Canal, Commentaire: l.Commentaire));
+            }
+            catch (BusinessRuleException ex)
+            {
+                resultat.Add(new LigneImportDto(l.Ligne, "erreur", l.Nom?.Trim() ?? "(sans nom)", details, ex.Message));
+                continue;
+            }
+
+            var nom = v.Nom.ToLowerInvariant();
+            string? doublon = null;
+            if (v.Telephone != null)
+            {
+                if (telephones.Contains(v.Telephone)) doublon = "Déjà dans vos clients (même téléphone) : ignoré.";
+                else if (!telsFichier.Add(v.Telephone)) doublon = "Ce téléphone apparaît plus haut dans le fichier : ignoré.";
+            }
+            else
+            {
+                if (noms.Contains(nom)) doublon = "Un client porte déjà ce nom (sans téléphone pour vérifier) : ignoré.";
+                else if (!nomsFichier.Add(nom)) doublon = "Ce nom apparaît plus haut dans le fichier : ignoré.";
+            }
+
+            if (doublon != null)
+            {
+                resultat.Add(new LigneImportDto(l.Ligne, confirmer ? "ignore" : "doublon", v.Nom, details, doublon));
+                continue;
+            }
+
+            aCreer.Add((resultat.Count, v));
+            resultat.Add(new LigneImportDto(l.Ligne, confirmer ? "cree" : "ok", v.Nom, details, null));
+        }
+
+        var nbErreurs = resultat.Count(r => r.Statut == "erreur");
+        var nbExistants = resultat.Count(r => r.Statut is "doublon" or "ignore");
+
+        if (confirmer && aCreer.Count > 0)
+        {
+            var codes = (await _db.Clients.Select(c => c.Code).ToListAsync(ct)).ToHashSet();
+            var numero = codes.Count + 1;
+            var maintenant = DateTime.UtcNow;
+            foreach (var (_, v) in aCreer)
+            {
+                string code;
+                do { code = $"CLI-{numero++:D5}"; } while (codes.Contains(code));
+                codes.Add(code);
+                _db.Clients.Add(new Client
+                {
+                    TenantId = _currentUser.TenantId,
+                    Code = code,
+                    Nom = v.Nom,
+                    Type = TypeClient.Particulier,
+                    Telephone = v.Telephone,
+                    Email = v.Email,
+                    Adresse = v.Adresse,
+                    Canal = v.Canal,
+                    Commentaire = v.Commentaire,
+                    DateCreation = maintenant,
+                    EstActif = true
+                });
+            }
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return new ResultatImportDto(confirmer, resultat.Count, aCreer.Count, nbExistants, nbErreurs, confirmer ? aCreer.Count : 0,
+            colonnes, resultat);
+    }
+
+    private sealed record ClientValide(string Nom, string? Telephone, string? Email, string? Adresse, string? Nif, decimal Plafond, decimal PlafondLivreur, string? Canal, string? Commentaire);
 
     /// <summary>Contrôle et normalise toutes les zones (téléphone E.164, e-mail, longueurs, plafond).</summary>
     private static ClientValide Valider(SaveClientRequest r)
@@ -250,7 +341,9 @@ public class ClientService : IClientService
                 ValidationContact.Texte(r.Adresse, ValidationContact.AdresseMax, "Adresse"),
                 ValidationContact.Nif(r.Nif),
                 ValidationContact.MontantPositif(r.PlafondCredit, "Plafond de crédit"),
-                ValidationContact.MontantPositif(r.PlafondLivreur, "Plafond des livraisons"));
+                ValidationContact.MontantPositif(r.PlafondLivreur, "Plafond des livraisons"),
+                ValidationContact.Texte(r.Canal, 30, "Canal"),
+                ValidationContact.Texte(r.Commentaire, 500, "Commentaire"));
         }
         catch (ArgumentException ex)
         {
@@ -262,5 +355,5 @@ public class ClientService : IClientService
 
     private static ClientDto Vers(Client c) => new(
         c.Id, c.Code, c.Nom, c.Type, c.Telephone, c.Email, c.Adresse, c.Nif,
-        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur, c.SoldeLivreur, c.PlafondLivreur);
+        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur, c.SoldeLivreur, c.PlafondLivreur, c.Canal, c.Commentaire);
 }

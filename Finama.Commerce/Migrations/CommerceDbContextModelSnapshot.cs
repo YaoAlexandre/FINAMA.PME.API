@@ -104,10 +104,18 @@ namespace Finama.Commerce.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<string>("Canal")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Commentaire")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -325,6 +333,137 @@ namespace Finama.Commerce.Migrations
                     b.ToTable("CodesBarres");
                 });
 
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.Commande", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ClientNom")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("ClotureParId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreeParId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DateCloture")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DateCommande")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("FraisLivraison")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LieuLivraison")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("LivreurId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MagasinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MotifAnnulation")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Numero")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Statut")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("TotalEstime")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("VenteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Numero")
+                        .IsUnique()
+                        .HasFilter("[TenantId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "MagasinId", "Statut");
+
+                    b.ToTable("Commandes", (string)null);
+                });
+
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.CommandeLigne", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CommandeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Libelle")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<decimal>("PrixUnitaireTTC")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid>("ProduitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantite")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommandeId");
+
+                    b.HasIndex("TenantId", "ProduitId");
+
+                    b.ToTable("CommandeLignes", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Commerce.Core.Domain.Editeur", b =>
                 {
                     b.Property<Guid>("Id")
@@ -403,6 +542,66 @@ namespace Finama.Commerce.Migrations
                         .IsUnique();
 
                     b.ToTable("ImagesProduits", (string)null);
+                });
+
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.ImportHistorique", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DateImport")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("NbEnregistrees")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NbErreurs")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NbIgnorees")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NbLignes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("NomFichier")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UtilisateurId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UtilisateurNom")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Type", "DateImport");
+
+                    b.ToTable("ImportsHistorique", (string)null);
                 });
 
             modelBuilder.Entity("Finama.Commerce.Core.Domain.Inventaire", b =>
@@ -1414,6 +1613,15 @@ namespace Finama.Commerce.Migrations
                     b.Navigation("Produit");
                 });
 
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.CommandeLigne", b =>
+                {
+                    b.HasOne("Finama.Commerce.Core.Domain.Commande", null)
+                        .WithMany("Lignes")
+                        .HasForeignKey("CommandeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Finama.Commerce.Core.Domain.InventaireLigne", b =>
                 {
                     b.HasOne("Finama.Commerce.Core.Domain.Inventaire", null)
@@ -1468,6 +1676,11 @@ namespace Finama.Commerce.Migrations
                 });
 
             modelBuilder.Entity("Finama.Commerce.Core.Domain.ClotureCaisse", b =>
+                {
+                    b.Navigation("Lignes");
+                });
+
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.Commande", b =>
                 {
                     b.Navigation("Lignes");
                 });

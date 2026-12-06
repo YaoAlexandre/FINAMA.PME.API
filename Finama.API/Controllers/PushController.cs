@@ -43,7 +43,7 @@ public class PushController : ControllerBase
     {
         if (!_push.EstActif) return BadRequest(new { message = "Les notifications ne sont pas encore activées sur le serveur." });
         // SuperAdmin : appareil « plateforme » (sans entreprise) → alertes de pilotage du SaaS
-        var estSuperAdmin = User.IsInRole("SuperAdmin");
+        var estSuperAdmin = User.IsInRole("SuperAdmin") || User.IsInRole("Support");
         Guid? tenantId = estSuperAdmin ? null : _tenant.TenantId;
         if (UtilisateurId() is not { } utilisateurId || (!estSuperAdmin && tenantId is null))
             return BadRequest(new { message = "Les notifications sont réservées aux utilisateurs d'une entreprise." });
@@ -90,7 +90,7 @@ public class PushController : ControllerBase
     [HttpPost("test")]
     public async Task<IActionResult> Test(CancellationToken ct)
     {
-        var estSuperAdmin = User.IsInRole("SuperAdmin");
+        var estSuperAdmin = User.IsInRole("SuperAdmin") || User.IsInRole("Support");
         Guid? tenantId = estSuperAdmin ? null : _tenant.TenantId;
         if (UtilisateurId() is not { } id || (!estSuperAdmin && tenantId is null)) return BadRequest(new { message = "Utilisateur inconnu." });
         var n = await _push.EnvoyerAsync(tenantId, [id],

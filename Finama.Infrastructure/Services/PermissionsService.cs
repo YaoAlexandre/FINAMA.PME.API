@@ -43,6 +43,8 @@ public class PermissionsService : IPermissionsService
     {
         if (user.Identity?.IsAuthenticated != true) return new HashSet<string>();
         if (user.IsInRole("SuperAdmin")) return PermissionsFinama.Codes;
+        // Équipe support en session support chez un client : mêmes droits que le super-admin dans cette entreprise
+        if (user.IsInRole("Support") && user.HasClaim(c => c.Type == "support_id")) return PermissionsFinama.Codes;
 
         var id = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
         return Guid.TryParse(id, out var utilisateurId) ? await DeUtilisateurAsync(utilisateurId) : new HashSet<string>();

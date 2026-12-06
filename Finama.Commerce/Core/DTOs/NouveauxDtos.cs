@@ -7,12 +7,12 @@ public record ClientDto(
     Guid Id, string Code, string Nom, TypeClient Type,
     string? Telephone, string? Email, string? Adresse, string? Nif,
     decimal PlafondCredit, decimal SoldeCredit, int PointsFidelite, bool EstActif, bool EstLivreur = false,
-    decimal SoldeLivreur = 0, decimal PlafondLivreur = 0);
+    decimal SoldeLivreur = 0, decimal PlafondLivreur = 0, string? Canal = null, string? Commentaire = null);
 
 public record SaveClientRequest(
     string Nom, TypeClient Type,
     string? Telephone, string? Email, string? Adresse, string? Nif,
-    decimal PlafondCredit, bool EstLivreur = false, decimal PlafondLivreur = 0);
+    decimal PlafondCredit, bool EstLivreur = false, decimal PlafondLivreur = 0, string? Canal = null, string? Commentaire = null);
 
 public record AchatClientDto(Guid VenteId, string NumeroTicket, DateTime DateVente, decimal TotalTTC);
 

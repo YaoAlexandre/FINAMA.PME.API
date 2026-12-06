@@ -55,6 +55,10 @@ public class ProduitsController : ControllerBase
                     .Where(s => s.ProduitId == p.Id && s.MagasinId == mag)
                     .Select(s => s.Quantite)
                     .FirstOrDefault(),
+                // Réservé par les commandes en attente de ce point de vente (non vendable aux autres clients)
+                StockReserve = _context.CommandeLignes
+                    .Where(l => l.ProduitId == p.Id && _context.Commandes.Any(c => c.Id == l.CommandeId && c.MagasinId == mag && c.Statut == StatutCommande.EnAttente))
+                    .Sum(l => (decimal?)l.Quantite) ?? 0,
                 p.SeuilReappro,
                 p.SuiviLots,
                 p.EstActif,
@@ -85,6 +89,7 @@ public class ProduitsController : ControllerBase
             x.TauxTva,
             x.PrixAchat,
             x.StockActuel,
+            x.StockReserve,
             x.SeuilReappro,
             x.SuiviLots,
             x.EstActif,

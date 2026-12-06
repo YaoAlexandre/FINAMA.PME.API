@@ -58,6 +58,11 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     public DbSet<Client> Clients => Set<Client>();
     public DbSet<MouvementFidelite> MouvementsFidelite => Set<MouvementFidelite>();
     public DbSet<ReglementCredit> ReglementsCredit => Set<ReglementCredit>();
+    public DbSet<ImportHistorique> ImportsHistorique => Set<ImportHistorique>();
+
+    // ── Commandes clients (stock réservé avant la vente) ──
+    public DbSet<Commande> Commandes => Set<Commande>();
+    public DbSet<CommandeLigne> CommandeLignes => Set<CommandeLigne>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -59,6 +59,9 @@ public record ActiverAbonnementRequest(
     PlanAbonnement Plan, int DureeJours,
     decimal? Montant = null, ModePaiementAbonnement? Mode = null, string? Reference = null, string? Note = null);
 
+/// <summary>Correction directe de la formule et de la date de fin (aucun paiement enregistré).</summary>
+public record ModifierEcheanceRequest(PlanAbonnement Plan, DateTime DateFin);
+
 public record PaiementAbonnementDto(
     Guid Id, Guid TenantId, string Entreprise, decimal Montant, string Devise, string Mode,
     string? Reference, string? Note, string Plan, int DureeJours, DateTime DatePaiement,

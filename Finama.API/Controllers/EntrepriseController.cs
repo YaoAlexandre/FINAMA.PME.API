@@ -12,7 +12,7 @@ namespace Finama.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "AdminTenant,Comptable,SuperAdmin")] // Sécurisé par tes rôles natifs !
+[Authorize(Roles = "AdminTenant,Comptable,SuperAdmin,Support")] // Sécurisé par tes rôles natifs !
 public class EntrepriseController : ControllerBase
 {
     private readonly AppDbContext _db;

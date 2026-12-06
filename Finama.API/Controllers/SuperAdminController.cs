@@ -10,7 +10,7 @@ namespace Finama.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "SuperAdmin")]
+[Authorize(Roles = RolesPlateforme.Equipe)]   // équipe Finama ; les actions sensibles exigent en plus « SuperAdmin »
 public class SuperAdminController : ControllerBase
 {
     private readonly AppDbContext _db;
@@ -30,6 +30,7 @@ public class SuperAdminController : ControllerBase
     public async Task<IActionResult> ObtenirTousLesTenants()
         => Ok(await _superAdminService.ObtenirTenantsAsync());
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpPut("tenants/{tenantId:guid}/statut")]
     public async Task<IActionResult> ChangerStatutTenant(Guid tenantId, [FromBody] ChangerStatutTenantRequest request)
     {
@@ -51,6 +52,18 @@ public class SuperAdminController : ControllerBase
         {
             if (request.Montant is < 0)
                 return BadRequest(new { message = "Le montant ne peut pas être négatif." });
+            // Équipe support : prolonger un essai seulement (ni formule payante ni paiement)
+            if (!User.IsInRole("SuperAdmin") && (request.Plan != PlanAbonnement.Trial || request.Montant is > 0))
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "Le support peut seulement prolonger un essai. Une formule payante s'active par un super-administrateur." });
+            if (!User.IsInRole("SuperAdmin"))
+            {
+                var planActuel = await _db.Tenants.IgnoreQueryFilters().Where(t => t.Id == tenantId).Select(t => (PlanAbonnement?)t.Plan).FirstOrDefaultAsync();
+                if (planActuel is null) return NotFound(new { message = "Entreprise introuvable." });
+                if (planActuel != PlanAbonnement.Trial)
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = "Cette entreprise a une formule payante : seul un super-administrateur peut modifier son abonnement." });
+                if (request.DureeJours is < 1 or > 90)
+                    return BadRequest(new { message = "Le support peut prolonger un essai de 90 jours au plus à la fois." });
+            }
 
             Guid? parId = Guid.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                                         ?? User.FindFirst("sub")?.Value, out var id) ? id : null;
@@ -68,17 +81,33 @@ public class SuperAdminController : ControllerBase
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    [Authorize(Roles = "SuperAdmin")]
+    [HttpPut("tenants/{tenantId:guid}/echeance")]
+    public async Task<IActionResult> ModifierEcheance(Guid tenantId, [FromBody] ModifierEcheanceRequest request)
+    {
+        try
+        {
+            await _superAdminService.ModifierEcheanceAsync(tenantId, request);
+            return Ok(new { message = "Formule et date de fin mises à jour." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     // ===== Paiements d'abonnement =====
 
     /// <summary>Paiements reçus. du / au en UTC (au exclu) ; sans filtre, tous les paiements.</summary>
+    [Authorize(Roles = "SuperAdmin")]
     [HttpGet("paiements")]
     public async Task<IActionResult> ObtenirPaiements([FromQuery] DateTime? du, [FromQuery] DateTime? au, [FromQuery] Guid? tenantId)
         => Ok(await _superAdminService.ObtenirPaiementsAsync(du, au, tenantId));
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpGet("paiements/resume")]
     public async Task<IActionResult> ObtenirResumePaiements()
         => Ok(await _superAdminService.ObtenirResumePaiementsAsync());
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpDelete("paiements/{paiementId:guid}")]
     public async Task<IActionResult> AnnulerPaiement(Guid paiementId)
     {
@@ -115,6 +144,7 @@ public class SuperAdminController : ControllerBase
 
     // ===== Utilisateurs =====
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpPut("utilisateurs/{utilisateurId:guid}/statut")]
     public async Task<IActionResult> ChangerStatutUtilisateur(Guid utilisateurId, [FromQuery] bool actif)
     {
@@ -139,6 +169,7 @@ public class SuperAdminController : ControllerBase
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpDelete("utilisateurs/{utilisateurId:guid}")]
     public async Task<IActionResult> SupprimerUtilisateur(Guid utilisateurId)
     {
@@ -216,6 +247,7 @@ public class SuperAdminController : ControllerBase
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
     }
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpPost("tenants/initialiser-comptabilite")]
     public async Task<IActionResult> InitialiserComptabiliteTous()
     {
@@ -225,6 +257,7 @@ public class SuperAdminController : ControllerBase
 
     // ===== Suppression d'une entreprise (essai, doublon, test) =====
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpDelete("tenants/{tenantId:guid}")]
     public async Task<IActionResult> SupprimerTenant(Guid tenantId, [FromBody] SupprimerTenantRequest request)
     {
@@ -239,6 +272,7 @@ public class SuperAdminController : ControllerBase
 
     // ===== Message à tous les clients =====
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpGet("messages/destinataires")]
     public async Task<IActionResult> CompterDestinataires([FromQuery] string cible = "tous")
     {
@@ -246,6 +280,7 @@ public class SuperAdminController : ControllerBase
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    [Authorize(Roles = "SuperAdmin")]
     [HttpPost("messages")]
     public async Task<IActionResult> EnvoyerMessageClients([FromBody] MessageClientsRequest request)
     {

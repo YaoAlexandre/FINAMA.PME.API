@@ -510,7 +510,7 @@ public class AuthService : IAuthService
 
     private static void VerifierStatutTenant(Utilisateur utilisateur, bool pourRefresh = false)
     {
-        if (utilisateur.Role == RoleUtilisateur.SuperAdmin) return;
+        if (RolesPlateforme.Est(utilisateur.Role)) return;   // équipe Finama : pas d'entreprise
 
         var tenant = utilisateur.Tenant;
         if (tenant is null || !tenant.EstActif)

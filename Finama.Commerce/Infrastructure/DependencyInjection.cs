@@ -28,6 +28,7 @@ public static class CommerceDependencyInjection
         services.AddScoped<IMagasinService, MagasinService>();
         services.AddScoped<ICurrentUser, CurrentUserService>();
         services.AddScoped<IClientService, ClientService>();
+        services.AddScoped<ICommandeService, CommandeService>();
         services.AddSingleton<IPinHasher, Pbkdf2PinHasher>();
         services.AddScoped<IParametresCommerceService, ParametresCommerceService>();
         services.AddScoped<IReferentielCommerceService, ReferentielCommerceService>();

@@ -14,12 +14,14 @@ namespace Finama.API.Services;
 ///  • lots périmés ou qui périment sous 10 jours   → gestion du stock      (1 fois par jour)
 ///  • factures de vente en retard de paiement       → compta / facturation  (1 fois par jour)
 ///  • devis accepté                                  → auteur du devis + « voir tous les devis » (1 fois par devis)
+///  • fin de journée (à partir de 18 h) : commandes réservées non vendues → caisse (1 fois par jour, abonnés payants)
 /// Une alerte déjà envoyée n'est jamais répétée (table NotificationsEnvoyees).
 /// </summary>
 public class AlertesPushService : BackgroundService
 {
     private static readonly TimeSpan Intervalle = TimeSpan.FromMinutes(30);
     private const int JoursPeremption = 10;
+    private const int HeureFinJournee = 18;   // heure de Lomé (= UTC)
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<AlertesPushService> _log;
@@ -71,6 +73,7 @@ public class AlertesPushService : BackgroundService
         var permissions = sp.GetRequiredService<IPermissionsService>();
 
         var modules = await db.Tenants.IgnoreQueryFilters().Where(t => t.Id == tenantId).Select(t => t.Modules).FirstOrDefaultAsync(ct);
+        var devise = await DeviseTenant.SymboleAsync(db, tenantId, ct);
         var jour = DateTime.UtcNow.ToString("yyyy-MM-dd");
         var aujourdhui = DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -127,6 +130,33 @@ public class AlertesPushService : BackgroundService
             }
         }
 
+        // ── Fin de journée : commandes réservées non vendues (le stock reste bloqué tant qu'elles ne sont ni vendues ni annulées) ──
+        if (modules.HasFlag(ModuleFinama.Commerce) && DateTime.UtcNow.Hour >= HeureFinJournee)
+        {
+            var destinataires = Ayant(Perm.CaisseVendre, Perm.CaisseAnnuler, Perm.AdminParametres);
+            var cle = $"commandes-attente:{jour}";
+            if (destinataires.Count > 0 && !await DejaEnvoyeAsync(db, tenantId, cle, ct))
+            {
+                var plan = await db.Tenants.IgnoreQueryFilters().Where(t => t.Id == tenantId).Select(t => t.Plan).FirstOrDefaultAsync(ct);
+                if (plan != PlanAbonnement.Trial)
+                {
+                    var attente = await commerce.Commandes.IgnoreQueryFilters()
+                        .Where(c => c.TenantId == tenantId && c.Statut == StatutCommande.EnAttente)
+                        .Select(c => new { c.ClientNom, c.TotalEstime })
+                        .ToListAsync(ct);
+                    if (attente.Count > 0)
+                    {
+                        var clients = attente.Where(c => !string.IsNullOrWhiteSpace(c.ClientNom)).Select(c => c.ClientNom!).Distinct().Take(3).ToList();
+                        var corps = $"Montant : {attente.Sum(c => c.TotalEstime):N0} {devise}"
+                                    + (clients.Count > 0 ? $" ({string.Join(", ", clients)}{(attente.Count > clients.Count ? "…" : "")})" : "")
+                                    + ". Leurs articles restent réservés : vendez-les ou annulez-les.";
+                        await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, destinataires,
+                            new MessagePush($"{attente.Count} commande(s) réservée(s) non vendue(s)", corps, "/commerce/commandes", "commandes-attente"), ct);
+                    }
+                }
+            }
+        }
+
         // ── Factures de vente en retard ──
         if (modules.HasFlag(ModuleFinama.Comptabilite) || modules.HasFlag(ModuleFinama.GestionCommerciale))
         {
@@ -144,7 +174,7 @@ public class AlertesPushService : BackgroundService
                 if (retards.Count > 0)
                     await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, destinataires,
                         new MessagePush($"{retards.Count} facture(s) en retard de paiement",
-                            $"Reste à encaisser : {retards.Sum():N0} FCFA. Pensez à relancer vos clients.", "/factures", "factures-retard"), ct);
+                            $"Reste à encaisser : {retards.Sum():N0} {devise}. Pensez à relancer vos clients.", "/factures", "factures-retard"), ct);
             }
         }
 
@@ -165,7 +195,7 @@ public class AlertesPushService : BackgroundService
                 if (await DejaEnvoyeAsync(db, tenantId, cle, ct)) continue;
                 var destinataires = superviseurs.Append(d.CreePar).Where(droits.ContainsKey).Distinct().ToList();
                 await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, destinataires,
-                    new MessagePush($"Devis {d.Numero} accepté 🎉", $"Montant : {d.TotalTTC:N0} FCFA. Vous pouvez créer la facture.", $"/ventes/devis/{d.Id}", cle), ct);
+                    new MessagePush($"Devis {d.Numero} accepté 🎉", $"Montant : {d.TotalTTC:N0} {devise}. Vous pouvez créer la facture.", $"/ventes/devis/{d.Id}", cle), ct);
             }
         }
     }

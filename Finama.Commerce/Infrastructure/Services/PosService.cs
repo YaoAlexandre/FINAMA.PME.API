@@ -236,6 +236,28 @@ public class PosService : IPosService
             var codesListe = await _db.CodesBarres.Where(c => ids.Contains(c.ProduitId) && c.EstPrincipal).ToListAsync(ct);
             var codes = codesListe.GroupBy(c => c.ProduitId).ToDictionary(g => g.Key, g => g.First().Code);
 
+            // Vente d'une commande : elle passe « Vendue » avec ce ticket ; sa propre réservation ne bloque pas la vente.
+            Commande? commande = null;
+            if (request.CommandeId is { } commandeId)
+            {
+                if (horsLigne)
+                    throw new BusinessRuleException("Une commande ne peut pas être vendue hors connexion.");
+                commande = await _db.Commandes.FirstOrDefaultAsync(c => c.Id == commandeId, ct)
+                    ?? throw new NotFoundException("Commande introuvable.");
+                if (commande.Statut != StatutCommande.EnAttente)
+                    throw new BusinessRuleException(commande.Statut == StatutCommande.Vendue ? "Cette commande est déjà vendue." : "Cette commande a été annulée.");
+                if (commande.MagasinId != session.MagasinId)
+                    throw new BusinessRuleException("Cette commande appartient à un autre point de vente.");
+                commande.Statut = StatutCommande.Vendue;
+                commande.VenteId = vente.Id;
+                commande.DateCloture = maintenant;
+                commande.ClotureParId = _currentUser.UserId;
+            }
+            // Articles réservés par les AUTRES commandes en attente : ils ne sont pas vendables
+            var reserves = horsLigne
+                ? new Dictionary<Guid, decimal>()
+                : await Reservations.ParProduitAsync(_db, session.MagasinId, commande?.Id, ids, ct);
+
             decimal totalHT = 0, totalTVA = 0, totalTTC = 0, totalRemise = 0;
 
             foreach (var l in request.Lignes)
@@ -315,8 +337,11 @@ public class PosService : IPosService
                         stocks[produit.Id] = stock;
                     }
 
-                    if (stock.Quantite < l.Quantite && !parametres.AutoriserStockNegatif && !horsLigne)
-                        throw new BusinessRuleException($"Stock insuffisant pour « {produit.Libelle} » (disponible : {stock.Quantite:0.###}).");
+                    var reserve = reserves.GetValueOrDefault(produit.Id);
+                    if (stock.Quantite - reserve < l.Quantite && !parametres.AutoriserStockNegatif && !horsLigne)
+                        throw new BusinessRuleException(reserve > 0
+                            ? $"Stock insuffisant pour « {produit.Libelle} » : {Math.Max(0, stock.Quantite - reserve):0.###} disponible(s), {reserve:0.###} réservé(s) par des commandes."
+                            : $"Stock insuffisant pour « {produit.Libelle} » (disponible : {stock.Quantite:0.###}).");
 
                     var stockCourant = stock.Quantite;
 
@@ -411,7 +436,8 @@ public class PosService : IPosService
             // Livraison : le montant « à crédit » est encaissé par le livreur, il le doit (pas le client)
             if (livreur != null && credit > 0)
             {
-                if (livreur.SoldeLivreur + credit > livreur.PlafondLivreur)
+                // Plafond facultatif : 0 = pas de limite
+                if (livreur.PlafondLivreur > 0 && livreur.SoldeLivreur + credit > livreur.PlafondLivreur)
                     throw new BusinessRuleException($"Plafond du livreur {livreur.Nom} dépassé (il peut encore prendre {Math.Max(0, livreur.PlafondLivreur - livreur.SoldeLivreur):N0}).");
                 livreur.SoldeLivreur += credit;   // argent des livraisons, distinct de son crédit client
             }

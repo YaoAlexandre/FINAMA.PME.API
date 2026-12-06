@@ -44,5 +44,15 @@ public enum RoleUtilisateur
     Commercial = 4,    // Vendeur polyvalent : devis, clients, caisse et stock
     Caissier = 5,      // Caisse uniquement : vendre, encaisser, clients fidélité ; ni stock ni paramètres
     Magasinier = 6,    // Stock uniquement : articles, réceptions, inventaires, étiquettes ; pas de caisse
+    Support = 98,      // Équipe Finama : aide les clients (mode support, essais, demandes d'accès) ; ni paiements ni suppressions
     SuperAdmin = 99    // Administrateur de la plateforme SaaS (Finama)
+}
+
+/// <summary>Comptes de l'équipe Finama (sans entreprise) : super-admin et support.</summary>
+public static class RolesPlateforme
+{
+    /// <summary>Rôles autorisés sur l'espace plateforme (lecture, aide aux clients).</summary>
+    public const string Equipe = "SuperAdmin,Support";
+
+    public static bool Est(RoleUtilisateur role) => role is RoleUtilisateur.SuperAdmin or RoleUtilisateur.Support;
 }

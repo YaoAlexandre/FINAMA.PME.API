@@ -15,6 +15,10 @@ namespace Finama.Commerce.Core.Domain
         public string? Telephone { get; set; }
         public string? Email { get; set; }
         public string? Adresse { get; set; }
+        /// <summary>Canal de contact préféré (WhatsApp, appel, SMS, Facebook…).</summary>
+        public string? Canal { get; set; }
+        /// <summary>Note libre sur le client (préférences, remarques).</summary>
+        public string? Commentaire { get; set; }
         public string? Nif { get; set; }                     // entreprises : identifiant fiscal
         public Guid? TiersId { get; set; }                   // rattachement futur au Tiers comptable Finama (compte 411)
         public decimal PlafondCredit { get; set; }           // 0 = vente à crédit interdite
@@ -88,6 +92,8 @@ namespace Finama.Commerce.Infrastructure.Configurations
             builder.Property(c => c.Telephone).HasMaxLength(30);
             builder.Property(c => c.Email).HasMaxLength(150);
             builder.Property(c => c.Adresse).HasMaxLength(300);
+            builder.Property(c => c.Canal).HasMaxLength(30);
+            builder.Property(c => c.Commentaire).HasMaxLength(500);
             builder.Property(c => c.Nif).HasMaxLength(50);
             builder.Property(c => c.PlafondCredit).HasPrecision(18, 2);
             builder.Property(c => c.SoldeCredit).HasPrecision(18, 2);

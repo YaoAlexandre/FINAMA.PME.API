@@ -36,15 +36,18 @@ public class ModulesController : ControllerBase
 
         var tenant = await _db.Tenants.AsNoTracking()
             .Where(t => t.Id == tenantId)
-            .Select(t => new { t.Modules, t.Plan })
+            .Select(t => new { t.Modules, t.Plan, t.AbonnementExpireAt })
             .FirstOrDefaultAsync(ct);
 
         // abonnementPayant : l'application verrouille les fonctions réservées pendant l'essai gratuit
-        return Ok(Dto(tenant?.Modules ?? ModuleFinama.Aucun, abonnementPayant: tenant is not null && tenant.Plan != PlanAbonnement.Trial));
+        // finEssai : date de fin de l'essai gratuit, pour le bandeau « il vous reste X jours »
+        var enEssai = tenant is not null && tenant.Plan == PlanAbonnement.Trial;
+        return Ok(Dto(tenant?.Modules ?? ModuleFinama.Aucun, abonnementPayant: tenant is not null && !enEssai,
+            finEssai: enEssai ? tenant!.AbonnementExpireAt : null));
     }
 
     [HttpGet("api/superadmin/tenants/{tenantId:guid}/modules")]
-    [Authorize(Roles = "SuperAdmin")]
+    [Authorize(Roles = RolesPlateforme.Equipe)]
     public async Task<IActionResult> Lire(Guid tenantId, CancellationToken ct)
     {
         var tenant = await _db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, ct);
@@ -71,11 +74,12 @@ public class ModulesController : ControllerBase
         return Ok(new { message = $"Modules de « {tenant.Nom} » mis à jour.", modules = (int)modules });
     }
 
-    private static object Dto(ModuleFinama m, bool sansEntreprise = false, bool abonnementPayant = true) => new
+    private static object Dto(ModuleFinama m, bool sansEntreprise = false, bool abonnementPayant = true, DateTime? finEssai = null) => new
     {
         modules = (int)m,
         sansEntreprise,
         abonnementPayant,
+        finEssai,
         comptabilite = m.HasFlag(ModuleFinama.Comptabilite),
         gestionCommerciale = m.HasFlag(ModuleFinama.GestionCommerciale),
         commerce = m.HasFlag(ModuleFinama.Commerce),

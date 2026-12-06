@@ -34,7 +34,7 @@ public class SupportController : ControllerBase
 
     /// <summary>Ouvre une session support sur une entreprise. Réservé au SuperAdmin hors session support.</summary>
     [HttpPost("api/superadmin/support/{tenantId:guid}")]
-    [Authorize(Roles = "SuperAdmin")]
+    [Authorize(Roles = RolesPlateforme.Equipe)]
     public async Task<IActionResult> Demarrer(Guid tenantId, [FromBody] DemarrerSupportRequest request,
         [FromServices] Finama.Infrastructure.Services.IJournalAdminService journal, CancellationToken ct)
     {
@@ -50,7 +50,7 @@ public class SupportController : ControllerBase
             return Unauthorized();
 
         var superAdmin = await _db.Utilisateurs.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Id == superAdminId && u.Role == RoleUtilisateur.SuperAdmin && u.EstActif, ct);
+            .FirstOrDefaultAsync(u => u.Id == superAdminId && (u.Role == RoleUtilisateur.SuperAdmin || u.Role == RoleUtilisateur.Support) && u.EstActif, ct);
         if (superAdmin is null) return Unauthorized();
 
         var tenant = await _db.Tenants.Include(t => t.Pays).AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, ct);
@@ -78,7 +78,7 @@ public class SupportController : ControllerBase
             new(JwtRegisteredClaimNames.Sub, superAdmin.Id.ToString()),
             new(JwtRegisteredClaimNames.Email, superAdmin.Email),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new(ClaimTypes.Role, RoleUtilisateur.SuperAdmin.ToString()),
+            new(ClaimTypes.Role, superAdmin.Role.ToString()),   // le support reste « Support » : pas d'accès aux actions super-admin
             new("nom", acces.SuperAdminNom),
             new("tenant_id", tenant.Id.ToString()),
             new("tenant_slug", tenant.SlugUnique),
@@ -107,7 +107,7 @@ public class SupportController : ControllerBase
 
     /// <summary>Termine la session support en cours (appelé avec le jeton support).</summary>
     [HttpPost("api/superadmin/support/terminer")]
-    [Authorize(Roles = "SuperAdmin")]
+    [Authorize(Roles = RolesPlateforme.Equipe)]
     public async Task<IActionResult> Terminer(CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirst(SupportClaims.SessionId)?.Value, out var sessionId))

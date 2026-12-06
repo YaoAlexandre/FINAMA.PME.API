@@ -31,6 +31,7 @@ public static class Perm
     // Administration
     public const string AdminUtilisateurs = "admin.utilisateurs";
     public const string AdminParametres = "admin.parametres";
+    public const string ClientsImporter = "clients.importer";
 }
 
 public static class PermissionsFinama
@@ -68,6 +69,7 @@ public static class PermissionsFinama
 
         new(Perm.AdminUtilisateurs, "ADMIN", "Gérer les utilisateurs", "Créer les accès, attribuer les profils, réinitialiser les mots de passe."),
         new(Perm.AdminParametres, "ADMIN", "Paramètres de l'entreprise", "Entreprise, logo, magasins, options, clôtures (inventaire, exercice)."),
+        new(Perm.ClientsImporter, "ADMIN", "Importer des clients (Excel)", "Ajouter une liste de clients depuis un fichier Excel, après vérification. Chaque import est noté dans un journal."),
     ];
 
     /// <summary>Profils prêts à l'emploi (les 7 rôles historiques). Un utilisateur sans profil personnalisé utilise celui de son rôle.</summary>

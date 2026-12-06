@@ -78,14 +78,16 @@ public class StockController : ControllerBase
     /// <summary>Clôture : applique les écarts au stock et aux lots. Réservé à l'administrateur.</summary>
     [HttpPost("inventaires/{inventaireId:guid}/cloturer")]
     [Authorize(Policy = Policies.AdminTenant)]
-    public async Task<IActionResult> CloturerInventaire(Guid inventaireId, [FromBody] ClotureInventaireRequest request, CancellationToken ct)
+    public async Task<IActionResult> CloturerInventaire(Guid inventaireId, [FromBody] ClotureInventaireRequest request,
+        [FromServices] Finama.Infrastructure.Data.AppDbContext db, [FromServices] Finama.Infrastructure.Data.ITenantContext tenant, CancellationToken ct)
     {
         var resultat = await _stockService.CloturerInventaireAsync(inventaireId, request, ct);
+        var devise = tenant.TenantId is { } tid ? await Finama.API.Services.DeviseTenant.SymboleAsync(db, tid, ct) : "FCFA";
         return Ok(new
         {
             message = resultat.NbEcarts == 0
                 ? "Inventaire clôturé : aucun écart."
-                : $"Inventaire clôturé : {resultat.NbEcarts} écart(s) régularisé(s), valeur {resultat.ValeurEcartAuCout:N0} FCFA au coût moyen.",
+                : $"Inventaire clôturé : {resultat.NbEcarts} écart(s) régularisé(s), valeur {resultat.ValeurEcartAuCout:N0} {devise} au coût moyen.",
             resultat.NbLignes,
             resultat.NbEcarts,
             resultat.ValeurEcartAuCout

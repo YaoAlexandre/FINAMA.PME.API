@@ -21,6 +21,7 @@ public interface ISuperAdminService
     Task ChangerStatutTenantAsync(Guid tenantId, bool actif);
     Task SupprimerTenantAsync(Guid tenantId, string confirmationNom);
     Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request, Guid? parId = null, string? parNom = null);
+    Task ModifierEcheanceAsync(Guid tenantId, ModifierEcheanceRequest request);
 
     // Paiements d'abonnement
     Task<List<PaiementAbonnementDto>> ObtenirPaiementsAsync(DateTime? du, DateTime? au, Guid? tenantId);
@@ -444,7 +445,7 @@ public class SuperAdminService : ISuperAdminService
         var utilisateurs = await _db.Utilisateurs.IgnoreQueryFilters()
             .Where(u => u.TenantId == tenantId && !u.IsDeleted)
             .ToListAsync();
-        if (utilisateurs.Any(u => u.Role == RoleUtilisateur.SuperAdmin))
+        if (utilisateurs.Any(u => RolesPlateforme.Est(u.Role)))
             throw new InvalidOperationException("Cette entreprise contient un compte SuperAdmin : elle ne peut pas être supprimée.");
 
         var paiements = await _db.PaiementsAbonnement.CountAsync(p => p.TenantId == tenantId);
@@ -482,6 +483,9 @@ public class SuperAdminService : ISuperAdminService
     {
         if (request.DureeJours <= 0)
             throw new InvalidOperationException("La durée doit être supérieure à 0.");
+        // Prolonger un essai ne débloque rien et ne s'accompagne d'aucun paiement
+        if (request.Plan == PlanAbonnement.Trial && request.Montant is > 0)
+            throw new InvalidOperationException("Une prolongation d'essai ne s'accompagne pas d'un paiement. Choisissez une formule payante.");
 
         var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId)
             ?? throw new KeyNotFoundException("Entreprise introuvable.");
@@ -530,6 +534,25 @@ public class SuperAdminService : ISuperAdminService
             try { await EnvoyerRecuPaiementAsync(tenant, paiement); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[EMAIL WARNING] Reçu de paiement : {ex.Message}"); }
         }
+    }
+
+    /// <summary>Corrige la formule et la date de fin, sans paiement (erreur de saisie, geste commercial, fin anticipée).</summary>
+    public async Task ModifierEcheanceAsync(Guid tenantId, ModifierEcheanceRequest request)
+    {
+        var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId)
+            ?? throw new KeyNotFoundException("Entreprise introuvable.");
+        if (request.DateFin.Year < 2020 || request.DateFin > DateTime.UtcNow.AddYears(10))
+            throw new InvalidOperationException("Date de fin invalide.");
+
+        var avant = $"{tenant.Plan}, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}";
+        tenant.Plan = request.Plan;
+        // Fin de journée : l'accès reste ouvert toute la journée choisie
+        tenant.AbonnementExpireAt = DateTime.SpecifyKind(request.DateFin.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc);
+        tenant.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        await _journal.NoterAsync("Échéance modifiée", tenant.Nom, tenant.Id,
+            $"{avant} → {tenant.Plan}, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}");
     }
 
     // ===== Paiements d'abonnement =====
@@ -732,8 +755,8 @@ public class SuperAdminService : ISuperAdminService
             .FirstOrDefaultAsync(u => u.Id == utilisateurId && !u.IsDeleted)
             ?? throw new KeyNotFoundException("Utilisateur introuvable.");
 
-        if (user.Role == RoleUtilisateur.SuperAdmin)
-            throw new InvalidOperationException("Un compte SuperAdmin ne peut pas être modifié ici.");
+        if (RolesPlateforme.Est(user.Role))
+            throw new InvalidOperationException("Un compte de l'équipe Finama se gère dans « Équipe Finama ».");
 
         return user;
     }

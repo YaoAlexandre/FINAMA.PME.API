@@ -95,7 +95,7 @@ public class DemandesAccesController : ControllerBase
     /// Liste des demandes reçues (Espace SuperAdmin Finama)
     /// </summary>
     [HttpGet]
-    [Authorize(Roles = "SuperAdmin")]
+    [Authorize(Roles = RolesPlateforme.Equipe)]
     public async Task<IActionResult> ObtenirDemandes([FromQuery] StatutDemandeAcces? statut)
     {
         var query = _db.DemandesAcces.Include(d => d.Pays).AsQueryable();
@@ -126,7 +126,7 @@ public class DemandesAccesController : ControllerBase
     /// Traitement/Validation d'une demande par le SuperAdmin
     /// </summary>
     [HttpPost("{id:guid}/traiter")]
-    [Authorize(Roles = "SuperAdmin")]
+    [Authorize(Roles = RolesPlateforme.Equipe)]
     public async Task<IActionResult> TraiterDemande(Guid id, [FromBody] TraiterDemandeAccesRequest request)
     {
         var demande = await _db.DemandesAcces.Include(d => d.Pays).FirstOrDefaultAsync(d => d.Id == id);
@@ -191,7 +191,7 @@ public class DemandesAccesController : ControllerBase
             .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         var superAdmins = await _db.Utilisateurs.IgnoreQueryFilters()
-            .Where(u => u.Role == RoleUtilisateur.SuperAdmin && u.EstActif && !u.IsDeleted)
+            .Where(u => (u.Role == RoleUtilisateur.SuperAdmin || u.Role == RoleUtilisateur.Support) && u.EstActif && !u.IsDeleted)
             .Select(u => u.Email)
             .ToListAsync();
 

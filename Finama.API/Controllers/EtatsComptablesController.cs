@@ -93,7 +93,7 @@ public class EtatsComptablesController : ControllerBase
             bool estEquilibree = totalMouvementsDebit == totalMouvementsCredit;
             string? avertissement = estEquilibree
                 ? null
-                : $"Écart de déséquilibre détecté : {Math.Abs(totalMouvementsDebit - totalMouvementsCredit):N0} FCFA entre les débits et les crédits.";
+                : $"Écart de déséquilibre détecté : {Math.Abs(totalMouvementsDebit - totalMouvementsCredit):N0} {await Finama.API.Services.DeviseTenant.SymboleAsync(_db, tenantId)} entre les débits et les crédits.";
 
             var rapportBalance = new ApiBalanceDto(
                 Annee: exercice.Annee,
