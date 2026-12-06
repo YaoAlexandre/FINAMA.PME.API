@@ -13,6 +13,16 @@ namespace Finama.Core.DTOs
      string? NumeroFiscal,
      string? BanqueNom,
      string? BanqueBIC,
-     decimal TauxTVA
+     decimal TauxTVA,
+     string? BanqueTitulaire = null,
+     string? BanqueSwift = null,
+     string? MobileMoney = null,
+     string? DocumentEntete = null,
+     string? DocumentPied = null,
+     string? DocumentCouleur = null,
+     string? DevisPrefixe = null,
+     bool DevisAvecAnnee = true,
+     int DevisChiffres = 4,
+     int? DevisProchainNumero = null
  );
 }

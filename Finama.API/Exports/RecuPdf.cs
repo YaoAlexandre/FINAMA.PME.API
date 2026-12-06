@@ -1,0 +1,125 @@
+using System.Globalization;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+
+namespace Finama.API.Exports;
+
+/// <summary>Reçu de caisse en PDF, au format ticket (80 mm, hauteur selon le contenu), pour WhatsApp ou e-mail.</summary>
+public static class RecuPdf
+{
+    public sealed record Donnees(
+        string Entreprise, byte[]? Logo, string? EntrepriseAdresse, string? EntrepriseTelephone, string? Nif,
+        string Magasin, string? MagasinAdresse, string? MagasinTelephone, string Caisse,
+        string NumeroTicket, DateTime DateVente, string? Client, bool EstAnnule,
+        IReadOnlyList<Ligne> Lignes, IReadOnlyList<Reglement> Paiements,
+        decimal TotalHT, decimal TotalTVA, decimal TotalRemise, decimal TotalTTC, decimal Rendu, string Devise,
+        string? Entete = null, string? Pied = null, bool MentionFacture = true,
+        IReadOnlyList<string>? ClientDetails = null, string? Note = null,
+        string? Livreur = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
+
+    public sealed record Ligne(string Libelle, decimal Quantite, decimal PrixUnitaire, decimal Remise, decimal Montant);
+    public sealed record Reglement(string Mode, decimal Montant, string? Reference);
+
+    private static readonly CultureInfo Fr = new("fr-FR");
+    private static string M(decimal v, string devise) => (v.ToString("#,##0", Fr) + " " + devise).Replace('\u202F', ' ').Replace('\u00A0', ' ');
+
+    public static byte[] Generer(Donnees d)
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.ContinuousSize(80, Unit.Millimetre);
+            page.Margin(4, Unit.Millimetre);
+            page.DefaultTextStyle(x => x.FontSize(8).FontColor("#111111"));
+
+            page.Content().Column(c =>
+            {
+                c.Spacing(2);
+
+                if (d.Logo is not null)
+                    c.Item().AlignCenter().Height(16, Unit.Millimetre).Image(d.Logo).FitArea();
+
+                c.Item().AlignCenter().Text(d.Entreprise).Bold().FontSize(11);
+                foreach (var info in new[] { d.MagasinAdresse ?? d.EntrepriseAdresse, d.MagasinTelephone ?? d.EntrepriseTelephone, string.IsNullOrWhiteSpace(d.Nif) ? null : $"NIF : {d.Nif}" })
+                    if (!string.IsNullOrWhiteSpace(info)) c.Item().AlignCenter().Text(info!).FontSize(7);
+                foreach (var ligne in Lignes(d.Entete))
+                    c.Item().AlignCenter().Text(ligne).FontSize(7);
+
+                c.Item().PaddingVertical(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Medium);
+
+                c.Item().Row(r =>
+                {
+                    r.RelativeItem().Text($"Ticket {d.NumeroTicket}").Bold();
+                    r.RelativeItem().AlignRight().Text(d.DateVente.ToString("dd/MM/yyyy HH:mm"));
+                });
+                c.Item().Text($"{d.Magasin} · {d.Caisse}").FontSize(7);
+                if (!string.IsNullOrWhiteSpace(d.Client) || (d.ClientDetails?.Count ?? 0) > 0)
+                {
+                    // Bloc CLIENT : la personne qui achète (et reçoit la marchandise)
+                    c.Item().PaddingTop(3).Text("CLIENT").Bold().FontSize(7.5f);
+                    if (!string.IsNullOrWhiteSpace(d.Client)) c.Item().Text(d.Client!).FontSize(7);
+                    foreach (var detail in d.ClientDetails ?? [])
+                        c.Item().Text(detail).FontSize(7);
+                }
+                if (!string.IsNullOrWhiteSpace(d.Livreur) || !string.IsNullOrWhiteSpace(d.LieuLivraison) || d.FraisLivraison > 0)
+                {
+                    // Bloc LIVRAISON : le livreur qui apporte la commande, distinct du client
+                    c.Item().PaddingTop(3).Text("LIVRAISON").Bold().FontSize(7.5f);
+                    if (!string.IsNullOrWhiteSpace(d.Livreur)) c.Item().Text($"Livreur : {d.Livreur}").FontSize(7);
+                    if (!string.IsNullOrWhiteSpace(d.LieuLivraison)) c.Item().Text($"Adresse : {d.LieuLivraison}").FontSize(7);
+                    if (d.FraisLivraison > 0) c.Item().Text($"Frais de livraison : {M(d.FraisLivraison, d.Devise)}").FontSize(7);
+                    var aEncaisser = d.Paiements.Where(p => p.Mode == "Payé au livreur").Sum(p => p.Montant);
+                    if (aEncaisser > 0) c.Item().Text($"À encaisser par le livreur : {M(aEncaisser, d.Devise)}").FontSize(7).SemiBold();
+                }
+                if (!string.IsNullOrWhiteSpace(d.Note)) c.Item().Text($"Note : {d.Note}").FontSize(7).Italic();
+                if (d.EstAnnule) c.Item().AlignCenter().Text("*** TICKET ANNULÉ ***").Bold().FontColor(Colors.Red.Darken2);
+
+                c.Item().PaddingVertical(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Medium);
+
+                foreach (var l in d.Lignes)
+                {
+                    c.Item().Text(l.Libelle).SemiBold();
+                    c.Item().Row(r =>
+                    {
+                        r.RelativeItem().Text($"{l.Quantite.ToString("0.###", Fr)} x {M(l.PrixUnitaire, "")}{(l.Remise > 0 ? $"  (remise -{M(l.Remise, "")})" : "")}").FontSize(7);
+                        r.ConstantItem(26, Unit.Millimetre).AlignRight().Text(M(l.Montant, d.Devise));
+                    });
+                }
+
+                c.Item().PaddingVertical(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Medium);
+
+                void Total(string libelle, string valeur, bool gras = false)
+                    => c.Item().Row(r =>
+                    {
+                        var a = r.RelativeItem().Text(libelle);
+                        var b = r.ConstantItem(30, Unit.Millimetre).AlignRight().Text(valeur);
+                        if (gras) { a.Bold().FontSize(10); b.Bold().FontSize(10); }
+                    });
+
+                if (d.TotalRemise > 0) Total("Remises", "-" + M(d.TotalRemise, d.Devise));
+                Total("Total HT", M(d.TotalHT, d.Devise));
+                Total("TVA", M(d.TotalTVA, d.Devise));
+                Total("TOTAL TTC", M(d.TotalTTC, d.Devise), gras: true);
+
+                c.Item().PaddingTop(3).Text("Règlement").SemiBold();
+                foreach (var p in d.Paiements)
+                    Total($"{p.Mode}{(string.IsNullOrWhiteSpace(p.Reference) ? "" : $" ({p.Reference})")}", M(p.Montant, d.Devise));
+                if (d.Rendu > 0) Total("Rendu monnaie", M(d.Rendu, d.Devise));
+
+                var pied = Lignes(d.Pied).ToList();
+                if (pied.Count == 0) pied.Add("Merci de votre visite !");
+                c.Item().PaddingTop(6).AlignCenter().Text(pied[0]).Bold();
+                foreach (var ligne in pied.Skip(1))
+                    c.Item().AlignCenter().Text(ligne);
+                if (d.MentionFacture)
+                    c.Item().AlignCenter().Text("Ce ticket ne tient pas lieu de facture.").FontSize(6);
+                c.Item().AlignCenter().Text("Reçu émis avec Finama").FontSize(6).FontColor(Colors.Grey.Darken1);
+            });
+        })).GeneratePdf();
+    }
+
+    private static IEnumerable<string> Lignes(string? texte) =>
+        (texte ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0);
+}

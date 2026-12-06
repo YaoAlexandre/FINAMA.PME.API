@@ -137,4 +137,19 @@ public class ReportingController : ControllerBase
         7 => "Produits",
         _ => $"Classe {classe}"
     };
+
+    /// <summary>
+    /// États financiers SYSCOHADA de l'exercice avec la colonne N-1 : bilan, compte de résultat,
+    /// tableau des flux de trésorerie et contrôles de cohérence.
+    /// </summary>
+    [HttpGet("etats-financiers")]
+    [Authorize(Policy = Policies.LectureSeule)]
+    public async Task<IActionResult> EtatsFinanciers([FromQuery] Guid exerciceId,
+        [FromServices] Finama.API.Services.IEtatsFinanciersService etats, CancellationToken ct)
+    {
+        if (exerciceId == Guid.Empty)
+            return BadRequest(new { message = "L'exerciceId est obligatoire." });
+        try { return Ok(await etats.ObtenirAsync(exerciceId, ct)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+    }
 }
