@@ -39,7 +39,26 @@ List<LigneFactureDetailDto> Lignes,
     decimal MontantRegle,
     decimal Solde,
 
-    string? Notes
+    string? Notes,
+
+    // Édition d'un brouillon et lien avoir ↔ facture annulée
+    Guid TiersId = default,
+    Guid? FactureOrigineId = null,
+    string? FactureOrigineNumero = null,
+    Guid? AvoirId = null,
+    string? AvoirNumero = null,
+
+    // Correction : nouvelle facture ↔ ancienne facture remplacée
+    string? RemplaceNumero = null,
+    string? RemplaceeParNumero = null,
+
+    // Coordonnées de paiement complètes et textes libres du document (en-tête / pied : abonnés payants)
+    string? EntrepriseBanqueTitulaire = null,
+    string? EntrepriseBanqueSwift = null,
+    string? EntrepriseMobileMoney = null,
+    string? DocumentEntete = null,
+    string? DocumentPied = null,
+    string? DocumentCouleur = null
 );
 
 public record LigneFactureDetailDto(
@@ -49,7 +68,8 @@ public record LigneFactureDetailDto(
     decimal TauxTVA,
     decimal MontantHT,
     decimal MontantTVA,
-    decimal MontantTTC
+    decimal MontantTTC,
+    Guid? CompteProduitsId = null
 );
 
 public record CreerFactureRequest(
@@ -59,8 +79,11 @@ public record CreerFactureRequest(
     Guid TiersId,
     Guid ExerciceId,
     string? Notes,
-    List<CreerLigneFactureRequest> Lignes
+    List<CreerLigneFactureRequest> Lignes,
+    bool Brouillon = false           // vrai : enregistrée sans numéro définitif, modifiable (abonnés payants)
 );
+
+public record AnnulerFactureRequest(string? Motif);
 
 public record CreerLigneFactureRequest(
     string Description,

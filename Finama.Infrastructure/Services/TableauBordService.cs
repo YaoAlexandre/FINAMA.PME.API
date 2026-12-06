@@ -85,7 +85,7 @@ public class TableauBordService : ITableauBordService
             .ToListAsync();
 
         var facturesEnAttente = factures
-            .Where(f => f.Statut != StatutFacture.Regle
+            .Where(f => f.Statut != StatutFacture.Regle && f.Statut != StatutFacture.Brouillon
                      && f.Statut != StatutFacture.Annulee)
             .ToList();
 
@@ -122,7 +122,7 @@ public class TableauBordService : ITableauBordService
 
         // ─── Top 5 clients ────────────────────────────────────────────────────
         var topClients = factures
-            .Where(f => f.Statut != StatutFacture.Annulee)
+            .Where(f => f.Statut != StatutFacture.Annulee && f.Statut != StatutFacture.Brouillon)
             .GroupBy(f => f.Tiers)
             .Select(g => new TopClientDto(
                 TiersId:        g.Key.Id,
@@ -151,7 +151,7 @@ public class TableauBordService : ITableauBordService
                 EstEnRetard:  f.DateEcheance.HasValue
                               && f.DateEcheance < DateTime.Today
                               && f.Statut != StatutFacture.Regle
-                              && f.Statut != StatutFacture.Annulee
+                              && f.Statut != StatutFacture.Annulee && f.Statut != StatutFacture.Brouillon
             ))
             .ToList();
 

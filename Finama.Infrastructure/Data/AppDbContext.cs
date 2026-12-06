@@ -32,7 +32,20 @@ public class AppDbContext : DbContext
     public DbSet<Devis> Devis => Set<Devis>();
     public DbSet<LigneDevis> LignesDevis => Set<LigneDevis>();
 
-
+    public DbSet<DemandeAcces> DemandesAcces { get; set; }
+    public DbSet<ProfilAcces> ProfilsAcces => Set<ProfilAcces>();
+    public DbSet<AccesSupport> AccesSupports => Set<AccesSupport>();
+    public DbSet<AbonnementPush> AbonnementsPush => Set<AbonnementPush>();
+    public DbSet<NotificationEnvoyee> NotificationsEnvoyees => Set<NotificationEnvoyee>();
+    public DbSet<ParametresComptables> ParametresComptables => Set<ParametresComptables>();
+    public DbSet<ReglementFacture> ReglementsFacture => Set<ReglementFacture>();
+    public DbSet<PieceComptabilisee> PiecesComptabilisees => Set<PieceComptabilisee>();
+    public DbSet<PaiementAbonnement> PaiementsAbonnement => Set<PaiementAbonnement>();
+    public DbSet<JournalAdmin> JournalAdmin => Set<JournalAdmin>();
+    public DbSet<IdentificationEntreprise> IdentificationsEntreprise => Set<IdentificationEntreprise>();
+    public DbSet<Immobilisation> Immobilisations => Set<Immobilisation>();
+    public DbSet<DotationImmobilisation> DotationsImmobilisation => Set<DotationImmobilisation>();
+    public DbSet<RapprochementBancaire> RapprochementsBancaires => Set<RapprochementBancaire>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -88,8 +101,14 @@ public class AppDbContext : DbContext
                 entry.Entity.UpdatedAt = DateTime.UtcNow;
         }
         // Intercepter les lignes d'écriture impactées par une modification (CUD)
+        // Le lettrage et le pointage bancaire ne changent aucun montant : ils restent permis sur un exercice clôturé.
+        static bool SuiviSeulement(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<LigneEcriture> e)
+            => e.State == EntityState.Modified
+               && e.Properties.Where(p => p.IsModified).All(p => p.Metadata.Name is nameof(LigneEcriture.Lettrage)
+                   or nameof(LigneEcriture.DateLettrage) or nameof(LigneEcriture.RapprochementId) or nameof(BaseEntity.UpdatedAt));
+
         var lignesModifiees = ChangeTracker.Entries<LigneEcriture>()
-            .Where(e => e.State == EntityState.Added || e.State == EntityState.Modified || e.State == EntityState.Deleted)
+            .Where(e => (e.State == EntityState.Added || e.State == EntityState.Modified || e.State == EntityState.Deleted) && !SuiviSeulement(e))
             .ToList();
 
         if (lignesModifiees.Any())

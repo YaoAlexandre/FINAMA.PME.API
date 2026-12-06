@@ -45,6 +45,8 @@ public class ExerciceComptable : TenantEntity
     public DateTime DateDebut { get; set; }
     public DateTime DateFin { get; set; }
     public bool EstCloture { get; set; } = false;
+    // Ajoutez cette ligne :
+    public string Libelle { get; set; } = string.Empty;
     public DateTime? ClotureLe { get; set; }
     public ICollection<EcritureComptable> Ecritures { get; set; } = [];
 }
@@ -94,4 +96,10 @@ public class LigneEcriture : TenantEntity
     public string Devise { get; set; } = "STD";
     public decimal? TauxChange { get; set; }            // si devise != devise de base
     public decimal? MontantDeviseBase { get; set; }
+
+    /// <summary>Code de lettrage (A, B, ... AA) : lignes d'un compte de tiers qui se compensent (facture ↔ règlement).</summary>
+    public string? Lettrage { get; set; }
+    public DateTime? DateLettrage { get; set; }
+    /// <summary>Relevé bancaire sur lequel la ligne a été pointée (rapprochement).</summary>
+    public Guid? RapprochementId { get; set; }
 }

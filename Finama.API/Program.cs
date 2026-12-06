@@ -1,81 +1,67 @@
 using Finama.API.Middleware;
+using Finama.API.Securite;
+using Finama.API.Services;
+using Finama.Commerce.Infrastructure;
+using Finama.Commerce.Infrastructure.Persistence;
+using Finama.Commerce.Infrastructure.Services;
 using Finama.Core.DTOs;
-using Finama.Core.Entities;
 using Finama.Core.Validators;
 using Finama.Infrastructure.Data;
+using Finama.Infrastructure.Seeds;
 using Finama.Infrastructure.Services;
 using Finama.Infrastructure.Services.Commercials;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.IdentityModel.Tokens.Jwt;
-using System.IO;
+using System.Net;
 using System.Text;
+using System.Threading.RateLimiting;
 
-// ⚠️ Désactive le remapping automatique des claims JWT par ASP.NET Core.
+// ⚠️ Conservé : JwtService.ValiderToken (refresh) lit le claim brut "sub".
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 
 var builder = WebApplication.CreateBuilder(args);
 
 // ==============================================================================
-// 🔌 CHARGEMENT DYNAMIQUE DU FICHIER .ENV & CONFIGURATION
+// 🔌 CHARGEMENT DU .ENV (dev / VPS) & CONFIGURATION
 // ==============================================================================
-
-// 1. Détection et chargement d'un fichier .env local s'il existe
-var envFilePath = Path.Combine(Directory.GetCurrentDirectory(), ".env");
-if (File.Exists(envFilePath))
+var envFilePath = new[]
 {
-    Console.WriteLine("[FINAMA CONFIG] Fichier .env détecté et injecté localement.");
-    DotNetEnv.Env.Load(envFilePath);
-}
-else
+    Path.Combine(Directory.GetCurrentDirectory(), ".env"),
+    Path.Combine(Directory.GetParent(Directory.GetCurrentDirectory())?.FullName ?? "", ".env"),
+    Path.Combine(AppContext.BaseDirectory, ".env")
+}.FirstOrDefault(File.Exists);
+
+if (envFilePath is not null)
 {
-    Console.WriteLine("[FINAMA CONFIG] Aucun fichier .env trouvé. Utilisation des variables système globales.");
+    // Les valeurs fournies par le serveur (systemd, variables du système) restent PRIORITAIRES :
+    // le .env ne fait que compléter ce qui manque (indispensable en développement, sans effet sur ce que le VPS impose).
+    DotNetEnv.Env.Load(envFilePath, new DotNetEnv.LoadOptions(clobberExistingVars: false));
+    Console.WriteLine($"[FINAMA CONFIG] .env chargé : {envFilePath}");
 }
 
-// 2. Détermination de l'environnement actif (priorité au .env / variables système, sinon Production)
-string env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
+var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production";
 builder.Environment.EnvironmentName = env;
+Console.WriteLine($"[FINAMA CONFIG] Environnement : {env}");
 
-// 3. Construction de la hiérarchie de configuration unifiée
 builder.Configuration
     .SetBasePath(AppContext.BaseDirectory)
     .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
     .AddJsonFile($"appsettings.{env}.json", optional: true, reloadOnChange: true)
-    .AddEnvironmentVariables(); // Permet à IConfiguration de lire directement le .env ou le système
+    .AddEnvironmentVariables();
 
-Console.WriteLine($"[FINAMA] Démarrage de l'arborescence en mode : {env}");
+// ─── Base de données (SQL Server : les migrations des deux contextes sont SQL Server) ───
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("ConnectionStrings__DefaultConnection est manquante.");
 
-// 🌟 Force Npgsql à mapper les DateTime locaux en UTC (Règle le problème de format de date)
-AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-
-// ─── Base de données ──────────────────────────────────────────────────────────
 builder.Services.AddDbContext<AppDbContext>(options =>
-{
-    // Récupération unifiée depuis le provider (.env ou appsettings ou Render)
-    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-                           ?? builder.Configuration["ConnectionStrings__DefaultConnection"]
-                           ?? "";
-
-    // 🌟 Si on est sur Render, Docker ou qu'on force Postgres via .env
-    if (connectionString.Contains("postgres://") || connectionString.Contains("Host="))
-    {
-        options.UseNpgsql(connectionString,
-            sql => sql.MigrationsAssembly("Finama.Infrastructure"));
-    }
-    // 🏠 Sinon, on utilise SQL Server (Local ou fallback)
-    else
-    {
-        var sqlServerPath = string.IsNullOrEmpty(connectionString)
-            ? "Server=localhost;Database=Dummy;Trusted_Connection=True;"
-            : connectionString;
-
-        options.UseSqlServer(sqlServerPath,
-            sql => sql.MigrationsAssembly("Finama.Infrastructure"));
-    }
-});
+    options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly("Finama.Infrastructure")));
 
 // ─── Multi-tenant ─────────────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
@@ -98,13 +84,31 @@ builder.Services.AddScoped<IDeviseService, DeviseService>();
 builder.Services.AddScoped<IClotureService, ClotureService>();
 builder.Services.AddTransient<IEmailService, EmailService>();
 builder.Services.AddScoped<IDevisService, DevisService>();
-
-// ─── Validation FluentValidation ──────────────────────────────────────────────
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IJournalAdminService, JournalAdminService>();
+builder.Services.AddScoped<ISuperAdminService, SuperAdminService>();
+builder.Services.AddScoped<IDevisPdfService, DevisPdfService>();
+builder.Services.Configure<PushOptions>(builder.Configuration.GetSection("Push"));
+builder.Services.AddScoped<IPushService, PushService>();
+builder.Services.AddHostedService<AlertesPushService>();
+builder.Services.AddFinamaCommerce(builder.Configuration);
+builder.Services.AddHostedService<AlertesPlateformeService>();
+builder.Services.AddHostedService<RappelsAbonnementService>();
+builder.Services.AddScoped<IActiviteClientsService, ActiviteClientsService>();
+builder.Services.AddScoped<IEtatsFinanciersService, EtatsFinanciersService>();
+builder.Services.AddScoped<IImmobilisationsService, ImmobilisationsService>();
+builder.Services.AddScoped<ILettrageService, LettrageService>();
+builder.Services.AddScoped<IRapprochementService, RapprochementService>();
+builder.Services.AddScoped<ITvaService, TvaService>();
+builder.Services.AddScoped<IAutorisationRemiseService, AutorisationRemiseService>();
+builder.Services.AddScoped<ILiaisonComptableService, LiaisonComptableService>();
 builder.Services.AddScoped<IValidator<CreerEcritureRequest>, CreerEcritureValidator>();
 
 // ─── Authentification JWT ─────────────────────────────────────────────────────
-var jwtSettings = builder.Configuration.GetSection("Jwt").Get<JwtSettings>()!;
-var cle = Encoding.UTF8.GetBytes(jwtSettings.SecretKey);
+var jwtSettings = builder.Configuration.GetSection("Jwt").Get<JwtSettings>()
+    ?? throw new InvalidOperationException("Section Jwt manquante.");
+if (string.IsNullOrWhiteSpace(jwtSettings.SecretKey) || jwtSettings.SecretKey.Length < 32)
+    throw new InvalidOperationException("Jwt__SecretKey doit faire au moins 32 caractères.");
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -112,7 +116,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(cle),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
             ValidateIssuer = true,
             ValidIssuer = jwtSettings.Issuer,
             ValidateAudience = true,
@@ -122,53 +126,78 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
-// ─── Autorisation par rôles ───────────────────────────────────────────────────
-builder.Services.AddAuthorization(options =>
+// ─── Autorisation : RequireRole (le claim "role" est mappé en ClaimTypes.Role par JwtBearer .NET 9) ───
+
+builder.Services.AjouterPermissionsFinama();
+//builder.Services.AddAuthorization(options =>
+//{
+//    options.AddPolicy(Policies.AdminTenant, p => p.RequireRole("AdminTenant", "SuperAdmin"));
+//    options.AddPolicy(Policies.Comptable, p => p.RequireRole("AdminTenant", "Comptable", "SuperAdmin"));
+//    options.AddPolicy(Policies.Saisie, p => p.RequireRole("AdminTenant", "Comptable", "Collaborateur", "SuperAdmin"));
+//    options.AddPolicy(Policies.LectureSeule, p => p.RequireRole("AdminTenant", "Comptable", "Collaborateur", "Lecture", "Commercial", "SuperAdmin"));
+//    options.AddPolicy(Policies.Commercial, p => p.RequireRole("Commercial", "AdminTenant", "SuperAdmin"));
+//    options.AddPolicy(Policies.SuperAdmin, p => p.RequireRole("SuperAdmin"));
+//});
+
+// ─── Reverse proxy nginx : IP client réelle + schéma HTTPS ────────────────────
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
-    options.AddPolicy("AdminTenant", p =>
-        p.RequireClaim("role", nameof(RoleUtilisateur.AdminTenant), nameof(RoleUtilisateur.SuperAdmin)));
-
-    options.AddPolicy("Comptable", p =>
-        p.RequireClaim("role", nameof(RoleUtilisateur.AdminTenant), nameof(RoleUtilisateur.Comptable), nameof(RoleUtilisateur.SuperAdmin)));
-
-    options.AddPolicy("Saisie", p =>
-        p.RequireClaim("role", nameof(RoleUtilisateur.AdminTenant), nameof(RoleUtilisateur.Comptable), nameof(RoleUtilisateur.Collaborateur), nameof(RoleUtilisateur.SuperAdmin)));
-
-    options.AddPolicy("LectureSeule", p =>
-        p.RequireClaim("role", nameof(RoleUtilisateur.AdminTenant), nameof(RoleUtilisateur.Comptable), nameof(RoleUtilisateur.Collaborateur), nameof(RoleUtilisateur.Lecture), nameof(RoleUtilisateur.Commercial), nameof(RoleUtilisateur.SuperAdmin)));
-
-    options.AddPolicy("Commercial", p =>
-        p.RequireClaim("role", nameof(RoleUtilisateur.Commercial), nameof(RoleUtilisateur.AdminTenant), nameof(RoleUtilisateur.SuperAdmin)));
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownProxies.Add(IPAddress.Loopback);
+    o.KnownProxies.Add(IPAddress.IPv6Loopback);
 });
 
-// ─── CORS Dynamique pour Tunnels ngrok et Dev Local ───────────────────────────
+// ─── Limitation de débit (anti brute-force OTP / login / formulaires publics) ───
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.OnRejected = async (ctx, ct) =>
+    {
+        ctx.HttpContext.Response.ContentType = "application/json";
+        await ctx.HttpContext.Response.WriteAsync(
+            "{\"statut\":429,\"message\":\"Trop de tentatives. Patientez une minute puis réessayez.\"}", ct);
+    };
+
+    o.AddPolicy(RateLimits.Auth, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+
+    o.AddPolicy(RateLimits.Public, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
+});
+
+// ─── CORS : liste blanche explicite ───────────────────────────────────────────
+var originesAutorisees = builder.Configuration.GetSection("CorsSettings:AllowedOrigins").Get<string[]>() ?? [];
+var estDev = builder.Environment.IsDevelopment();
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("Frontend", policy =>
-    {
-        policy.SetIsOriginAllowed(origin =>
+    options.AddPolicy("Frontend", policy => policy
+        .SetIsOriginAllowed(origin =>
         {
-            if (origin.StartsWith("https://localhost") || origin.StartsWith("http://localhost"))
-                return true;
+            if (originesAutorisees.Contains(origin, StringComparer.OrdinalIgnoreCase)) return true;
 
-            if (origin.EndsWith(".ngrok-free.app") || origin.EndsWith(".ngrok-free.dev"))
-                return true;
+            if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+            {
+                // Sous-domaines HTTPS de Finama (app., site., www.)
+                if (uri.Scheme == Uri.UriSchemeHttps &&
+                    (uri.Host == "finamaweb.com" || uri.Host.EndsWith(".finamaweb.com", StringComparison.OrdinalIgnoreCase)))
+                    return true;
 
-            if (origin.EndsWith(".netlify.app") || origin.EndsWith(".onrender.com"))
-                return true;
+                if (estDev && uri.IsLoopback) return true;
+            }
 
-            return false;
+            // Fichier local (file://) : uniquement en développement
+            return estDev && origin == "null";
         })
         .AllowAnyHeader()
         .AllowAnyMethod()
-        .AllowCredentials();
-    });
+        .WithExposedHeaders("Content-Disposition"));
 });
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-
-// ─── Swagger avec support JWT ─────────────────────────────────────────────────
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "Finama API", Version = "v1", Description = "SaaS de comptabilité pour PME africaines" });
@@ -181,75 +210,101 @@ builder.Services.AddSwaggerGen(c =>
         In = ParameterLocation.Header,
         Description = "Entrez votre token JWT ici"
     });
-    c.AddSecurityRequirement(new OpenApiSecurityRequirement { { new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }, [] } });
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        { new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }, [] }
+    });
 });
 
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-app.MapHealthChecks("/health");
+// Première mise en route : génère une paire de clés de notification à copier dans la configuration
+if (!app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PushOptions>>().Value.EstConfigure)
+{
+    var cles = WebPush.VapidHelper.GenerateVapidKeys();
+    app.Logger.LogWarning("Notifications désactivées : clés absentes. À copier dans la configuration :\nPush__VapidPublicKey={Pub}\nPush__VapidPrivateKey={Priv}",
+        cles.PublicKey, cles.PrivateKey);
+}
 
-// ─── Pipeline HTTP ───────────────────────────────────────────────────────────
+// ─── Pipeline HTTP ────────────────────────────────────────────────────────────
+app.UseForwardedHeaders();
 app.UseExceptionHandling();
-app.UseSwagger();
-app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "Finama v1"));
+
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "Finama v1"));
+}
+
+if (!app.Environment.IsDevelopment())
+    app.UseHsts();
 
 app.UseHttpsRedirection();
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
+app.UseMotDePasseObligatoire();// bloque l'API tant que le mot de passe temporaire n'est pas changé
+app.UseSupportFinama();
+app.UsePermissionsCommerce();
+app.UseModulesFinama();
 app.UseAuthorization();
 
+app.MapHealthChecks("/health");
 app.MapControllers();
 
-// ─── Migration et Synchronisation automatique au démarrage ───────────────────
-using (var scope = app.Services.CreateScope())
+await ApplyMigrationsAndSeedAsync(app);
+
+await app.RunAsync();
+
+// ─── Migrations (deux contextes) + seed — échec bloquant hors développement ───
+static async Task ApplyMigrationsAndSeedAsync(WebApplication app)
 {
+    using var scope = app.Services.CreateScope();
     var services = scope.ServiceProvider;
-    var db = services.GetRequiredService<AppDbContext>();
+    var logger = services.GetRequiredService<ILogger<Program>>();
 
     try
     {
-        Console.WriteLine("[DEPLOIEMENT] Analyse de la structure de la base de données...");
+        var compta = services.GetRequiredService<AppDbContext>();
+        compta.Database.SetCommandTimeout(TimeSpan.FromSeconds(120));
+        await compta.Database.MigrateAsync();
 
-        using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'Utilisateurs');";
+        var commerce = services.GetRequiredService<CommerceDbContext>();
+        commerce.Database.SetCommandTimeout(TimeSpan.FromSeconds(120));
+        await commerce.Database.MigrateAsync();
 
-        if (db.Database.GetDbConnection().State != System.Data.ConnectionState.Open)
-            await db.Database.GetDbConnection().OpenAsync();
+        await DataSeeder.SeedSuperAdminAsync(compta, app.Configuration);
 
-        bool tableExiste = (bool)(await command.ExecuteScalarAsync() ?? false);
-
-        if (tableExiste)
-        {
-            command.CommandText = "SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Utilisateurs' AND column_name = 'otp_code');";
-            bool colonneOtpExiste = (bool)(await command.ExecuteScalarAsync() ?? false);
-
-            if (!colonneOtpExiste)
-            {
-                Console.WriteLine("[DEPLOIEMENT] Ancienne structure détectée. Alignement de l'historique EF Core...");
-
-                command.CommandText = "CREATE TABLE IF NOT EXISTS \"__EFMigrationsHistory\" (\"MigrationId\" varchar(150) NOT NULL CONSTRAINT \"PK___EFMigrationsHistory\" PRIMARY KEY, \"ProductVersion\" varchar(32) NOT NULL);";
-                await command.ExecuteNonQueryAsync();
-
-                command.CommandText = "INSERT INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES ('20260517232310_Inot', '8.0.0') ON CONFLICT DO NOTHING;";
-                await command.ExecuteNonQueryAsync();
-            }
-            else
-            {
-                Console.WriteLine("[DEPLOIEMENT] Structure à jour détectée.");
-            }
-        }
-
-        await db.Database.GetDbConnection().CloseAsync();
-
-        await db.Database.MigrateAsync();
-        Console.WriteLine("[DEPLOIEMENT] Base de données synchronisée avec succès !");
+        logger.LogInformation("[FINAMA INIT] Migrations (Compta + Commerce) et seed terminés.");
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"[DEPLOIEMENT CRASH] Erreur critique : {ex.Message}");
+        logger.LogCritical(ex, "[FINAMA INIT] Échec des migrations ou du seed.");
+        if (!app.Environment.IsDevelopment())
+            throw; // Ne jamais servir une API sur un schéma incohérent
     }
 }
 
-app.Run();
+// ─── Constantes partagées ─────────────────────────────────────────────────────
+public static class Policies
+{
+    public const string AdminTenant = "AdminTenant";
+    public const string Comptable = "Comptable";
+    public const string Saisie = "Saisie";
+    public const string LectureSeule = "LectureSeule";
+    public const string Commercial = "Commercial";
+    public const string SuperAdmin = "SuperAdminPolicy";
+    public const string Utilisateurs = "Utilisateurs";
+    public const string Ventes = "Ventes";
+    public const string Caisse = "Caisse";
+    public const string FinJournee = "FinJournee";
+    public const string Stock = "Stock";
+}
+
+public static class RateLimits
+{
+    public const string Auth = "auth";
+    public const string Public = "public";
+}

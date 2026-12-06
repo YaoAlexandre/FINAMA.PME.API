@@ -126,6 +126,15 @@ public class ReportingService : IReportingService
         else if (!string.IsNullOrEmpty(filtre.CompteNumero))
             comptesQuery = comptesQuery.Where(c => c.Numero.StartsWith(filtre.CompteNumero));
 
+        // Seuls les comptes mouvementés sur la période sont paginés : sinon la page 1 parcourt les comptes
+        // vides du plan (plus de 300) et n'affiche qu'un ou deux comptes, les autres étant repoussés aux pages suivantes.
+        comptesQuery = comptesQuery.Where(c => _db.LignesEcriture.Any(l =>
+            l.CompteId == c.Id
+            && l.Ecriture.ExerciceId == filtre.ExerciceId
+            && l.Ecriture.Statut == StatutEcriture.Validee
+            && l.Ecriture.DateEcriture >= dateDebut
+            && l.Ecriture.DateEcriture <= dateFin));
+
         var comptes = await comptesQuery
             .OrderBy(c => c.Numero)
             .Skip((filtre.Page - 1) * filtre.PageSize)
