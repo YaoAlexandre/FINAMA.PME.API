@@ -86,6 +86,12 @@ public class JournalVentesService : IJournalVentesService
             .Where(e => e.NbOperations > 0)
             .ToList();
 
+        // Espèces sorties des caisses (dépenses payées au comptant) : retirées du théorique, comme au rapport Z
+        var detailSorties = await _db.SortiesCaisse.AsNoTracking()
+            .Where(x => idsSessions.Contains(x.SessionCaisseId) && !x.IsDeleted)
+            .OrderBy(x => x.DateSortie).ToListAsync(ct);
+        var sorties = detailSorties.GroupBy(x => x.SessionCaisseId).ToDictionary(g => g.Key, g => g.Sum(x => x.Montant));
+
         // ── Sessions : théorique / déclaré / écart (même calcul que le rapport Z) ──
         var sessionsDto = sessions.Select(s =>
         {
@@ -93,14 +99,16 @@ public class JournalVentesService : IJournalVentesService
             var lignes = ModesPhysiques.Select(mode =>
             {
                 var theorique = paiementsSessions.Where(p => p.SessionCaisseId == s.Id && p.Mode == mode).Sum(p => p.Montant)
-                                + (mode == ModePaiement.Especes ? s.FondDeCaisse : 0);
+                                + (mode == ModePaiement.Especes ? s.FondDeCaisse - sorties.GetValueOrDefault(s.Id) : 0);
                 var decl = cloture?.Lignes.FirstOrDefault(l => l.Mode == mode);
                 return new ClotureLigneJourDto(mode, theorique, decl?.MontantDeclare, decl is null ? null : decl.MontantDeclare - theorique);
             }).ToList();
 
             return new SessionJourDto(
                 s.Id, caisses.GetValueOrDefault(s.CaisseId, "Caisse"), s.DateOuverture, s.DateCloture, s.FondDeCaisse,
-                s.Statut == StatutSession.Cloturee, lignes, cloture?.EcartTotal, cloture?.Commentaire);
+                s.Statut == StatutSession.Cloturee, lignes, cloture?.EcartTotal, cloture?.Commentaire, sorties.GetValueOrDefault(s.Id),
+                detailSorties.Where(x => x.SessionCaisseId == s.Id)
+                    .Select(x => new SortieCaisseJourDto(x.DateSortie, x.Motif, x.Montant, x.SaisiParNom)).ToList());
         }).ToList();
 
         // ── Tickets ──

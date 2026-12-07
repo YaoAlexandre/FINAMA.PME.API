@@ -453,6 +453,12 @@ public class ExportsController : ControllerBase
             foreach (var l in s.Lignes)
                 fs.AjouterLigne($"{LibelleMode(l.Mode)} — attendu", l.Theorique,
                     l.Declare is { } d ? $"déclaré {d:N0} · écart {l.Ecart:+#,##0;-#,##0;0}" : "non déclaré");
+            if (s.SortiesCaisse > 0)
+            {
+                fs.AjouterLigne("Dépenses payées depuis la caisse", s.SortiesCaisse, "déjà déduites des espèces attendues");
+                foreach (var x in s.Sorties ?? [])
+                    fs.AjouterLigne($"   {x.Motif}", x.Montant, $"{x.Date.ToLocalTime():dd/MM HH:mm} · {x.SaisiPar}");
+            }
         }
         fs.Terminer(filtres: false);
 

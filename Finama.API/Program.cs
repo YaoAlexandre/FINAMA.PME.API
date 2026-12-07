@@ -94,6 +94,7 @@ builder.Services.AddHostedService<AlertesPushService>();
 builder.Services.AddFinamaCommerce(builder.Configuration);
 builder.Services.AddHostedService<AlertesPlateformeService>();
 builder.Services.AddHostedService<RappelsAbonnementService>();
+builder.Services.AddHostedService<DepensesRecurrentesService>();
 builder.Services.AddScoped<IActiviteClientsService, ActiviteClientsService>();
 builder.Services.AddScoped<IEtatsFinanciersService, EtatsFinanciersService>();
 builder.Services.AddScoped<IImmobilisationsService, ImmobilisationsService>();

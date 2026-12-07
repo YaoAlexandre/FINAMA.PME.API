@@ -29,6 +29,7 @@ public interface ICommerceDbContext
     DbSet<Caisse> Caisses { get; }
     DbSet<SessionCaisse> Sessions { get; }
     DbSet<ClotureCaisse> Clotures { get; }
+    DbSet<SortieCaisse> SortiesCaisse { get; }
     DbSet<Vente> Ventes { get; }
     DbSet<VenteLigne> VenteLignes { get; }
     DbSet<Paiement> Paiements { get; }

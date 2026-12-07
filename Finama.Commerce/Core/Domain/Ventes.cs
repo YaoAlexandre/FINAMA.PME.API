@@ -165,3 +165,19 @@ public class SequenceDocument : ITenantEntity
     public int Annee { get; set; }
     public long DernierNumero { get; set; }
 }
+
+/// <summary>
+/// Argent sorti de la caisse pendant la session (ex. une dépense payée en espèces au fournisseur).
+/// Il est retiré des espèces théoriques à la clôture et apparaît sur le rapport Z.
+/// </summary>
+public class SortieCaisse : TenantEntity
+{
+    public Guid SessionCaisseId { get; set; }
+    public Guid CaisseId { get; set; }
+    public DateTime DateSortie { get; set; } = DateTime.UtcNow;
+    public decimal Montant { get; set; }
+    public string Motif { get; set; } = "";
+    public string Source { get; set; } = "DEPENSE";     // origine : DEPENSE (paiement d'un bon de dépense)
+    public Guid? SourceId { get; set; }                  // ex. Id du paiement de la dépense
+    public string SaisiParNom { get; set; } = "";
+}

@@ -50,6 +50,9 @@ public class AppDbContext : DbContext
     public DbSet<PaiementDepense> PaiementsDepense => Set<PaiementDepense>();
     public DbSet<PieceDepense> PiecesDepense => Set<PieceDepense>();
     public DbSet<EvenementDepense> EvenementsDepense => Set<EvenementDepense>();
+    public DbSet<ParametresDepenses> ParametresDepenses => Set<ParametresDepenses>();
+    public DbSet<CategorieDepense> CategoriesDepense => Set<CategorieDepense>();
+    public DbSet<DepenseRecurrente> DepensesRecurrentes => Set<DepenseRecurrente>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

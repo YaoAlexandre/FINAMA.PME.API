@@ -46,6 +46,7 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     public DbSet<Caisse> Caisses => Set<Caisse>();
     public DbSet<SessionCaisse> Sessions => Set<SessionCaisse>();
     public DbSet<ClotureCaisse> Clotures => Set<ClotureCaisse>();
+    public DbSet<SortieCaisse> SortiesCaisse => Set<SortieCaisse>();
     public DbSet<Vente> Ventes => Set<Vente>();
     public DbSet<VenteLigne> VenteLignes => Set<VenteLigne>();
     public DbSet<Paiement> Paiements => Set<Paiement>();

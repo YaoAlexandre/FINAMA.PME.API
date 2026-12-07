@@ -14,7 +14,7 @@ public record RapportZLigneDto(ModePaiement Mode, decimal Theorique, decimal? De
 public record RapportZDto(Guid SessionId, string Caisse, Guid CaissierId, DateTime DateOuverture, DateTime? DateCloture, StatutSession Statut,
                           decimal FondDeCaisse, int NbTickets, int NbTicketsAnnules, decimal TotalVentesTTC, decimal TotalRemises,
                           IReadOnlyList<RapportZLigneDto> Lignes, decimal? EcartTotal, bool EcartSignale,
-                          Guid? ValideParId, DateTime? DateValidation, string? Commentaire);
+                          Guid? ValideParId, DateTime? DateValidation, string? Commentaire, decimal SortiesCaisse = 0);
 
 /// <summary>Un superviseur choisi à l'écran + son PIN : le verrouillage après échecs se fait par superviseur.</summary>
 public record AutorisationSuperviseurDto(Guid SuperviseurId, string Pin);

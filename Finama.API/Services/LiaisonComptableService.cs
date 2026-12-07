@@ -16,6 +16,8 @@ public interface ILiaisonComptableService
     Task<ResultatLiaison> ComptabiliserReglementAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserCaisseAsync(Guid sessionId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserReglementCreditAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default);
+    Task<ResultatLiaison> ComptabiliserPaiementDepenseAsync(Guid paiementId, Guid utilisateurId, CancellationToken ct = default);
+    Task<ResultatLiaison> ExtournerPaiementDepenseAsync(Guid paiementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatRattrapage> RattraperAsync(Guid tenantId, Guid utilisateurId, DateTime? depuis, CancellationToken ct = default);
     Task<(Guid? Id, string Affichage)> VerifierCompteAsync(Guid tenantId, string numero, CancellationToken ct = default);
 }
@@ -26,6 +28,7 @@ public interface ILiaisonComptableService
 ///  • facture d'achat   → journal AC : 60x achats (HT) + 445 TVA déductible au débit / 401 fournisseur au crédit
 ///  • règlement         → journal BQ ou CA : trésorerie / tiers (sens selon vente ou achat)
 ///  • clôture de caisse → journal CA : espèces, carte, Mobile Money, crédit client, points / ventes HT + TVA
+///  • paiement de dépense → journal CA ou BQ : compte de charge de la catégorie / trésorerie (paiement supprimé : écriture inverse)
 /// Une pièce n'est jamais comptabilisée deux fois (table PiecesComptabilisees) ; les avoirs sont passés en sens inverse.
 /// </summary>
 public class LiaisonComptableService : ILiaisonComptableService
@@ -150,7 +153,7 @@ public class LiaisonComptableService : ILiaisonComptableService
             : new List<Ligne> { new(compteTiers, f.TiersId, libelle, m, 0), new(compteTreso, null, libelle, 0, m) };
 
         var reference = await EnregistrerAsync(tenantId, r.DateReglement, journal, libelle, lignes, f.Id, "REGLEMENT", r.Id, utilisateurId, p.ValiderAutomatiquement, ct,
-            ecritureId => r.EcritureId = ecritureId);
+            e => r.EcritureId = e.Id);
         return new(true, $"Écriture {reference} passée.", reference);
     }
 
@@ -229,6 +232,71 @@ public class LiaisonComptableService : ILiaisonComptableService
         return new(true, $"Écriture {reference} passée.", reference);
     }
 
+    // ───────────────────────────── Paiement de dépense ─────────────────────────────
+
+    /// <summary>
+    /// Paiement d'un bon de dépense : compte de charge de la catégorie au débit / caisse, banque ou Mobile Money au crédit.
+    /// La référence de l'écriture est gardée sur le paiement (affichée dans le bon).
+    /// </summary>
+    public async Task<ResultatLiaison> ComptabiliserPaiementDepenseAsync(Guid paiementId, Guid utilisateurId, CancellationToken ct = default)
+    {
+        var pd = await _db.PaiementsDepense.IgnoreQueryFilters().Include(x => x.Depense)
+            .FirstOrDefaultAsync(x => x.Id == paiementId && !x.IsDeleted, ct);
+        if (pd?.TenantId is not { } tenantId || pd.Depense is not { } d) return new(false, "Paiement introuvable.");
+        var p = await ParametresAsync(tenantId, ct);
+        if (!p.LiaisonActive) return new(false, "Liaison comptable désactivée.");
+        if (await DejaFaitAsync(tenantId, "DEPENSE", pd.Id, ct)) return new(false, "Paiement déjà comptabilisé.");
+
+        var (compteCharge, compteTreso, journal) = await ComptesDepenseAsync(tenantId, p, d.Categorie, pd.Mode, ct);
+        var libelle = $"Dépense {d.Numero} — {d.Objet}{(string.IsNullOrWhiteSpace(d.Beneficiaire) ? "" : $" ({d.Beneficiaire})")}";
+        var m = Math.Round(pd.Montant, 2);
+
+        var reference = await EnregistrerAsync(tenantId, pd.DatePaiement, journal, libelle,
+            [new(compteCharge, null, libelle, m, 0), new(compteTreso, null, libelle, 0, m)],
+            null, "DEPENSE", pd.Id, utilisateurId, p.ValiderAutomatiquement, ct,
+            e => pd.EcritureReference = e.Reference);
+        return new(true, $"Écriture {reference} passée.", reference);
+    }
+
+    /// <summary>Paiement de dépense supprimé après comptabilisation : écriture inverse (l'écriture d'origine n'est jamais modifiée).</summary>
+    public async Task<ResultatLiaison> ExtournerPaiementDepenseAsync(Guid paiementId, Guid utilisateurId, CancellationToken ct = default)
+    {
+        var pd = await _db.PaiementsDepense.IgnoreQueryFilters().Include(x => x.Depense)
+            .FirstOrDefaultAsync(x => x.Id == paiementId, ct);
+        if (pd?.TenantId is not { } tenantId || pd.Depense is not { } d) return new(false, "Paiement introuvable.");
+        if (!await DejaFaitAsync(tenantId, "DEPENSE", pd.Id, ct)) return new(false, "Paiement jamais comptabilisé : rien à annuler.");
+        if (await DejaFaitAsync(tenantId, "DEPENSE_ANNUL", pd.Id, ct)) return new(false, "Annulation déjà comptabilisée.");
+        var p = await ParametresAsync(tenantId, ct);
+
+        var (compteCharge, compteTreso, journal) = await ComptesDepenseAsync(tenantId, p, d.Categorie, pd.Mode, ct);
+        var libelle = $"Annulation paiement dépense {d.Numero} — {d.Objet}";
+        var m = Math.Round(pd.Montant, 2);
+
+        var reference = await EnregistrerAsync(tenantId, DateTime.UtcNow, journal, libelle,
+            [new(compteTreso, null, libelle, m, 0), new(compteCharge, null, libelle, 0, m)],
+            null, "DEPENSE_ANNUL", pd.Id, utilisateurId, p.ValiderAutomatiquement, ct);
+        return new(true, $"Écriture d'annulation {reference} passée.", reference);
+    }
+
+    private async Task<(Guid Charge, Guid Treso, string Journal)> ComptesDepenseAsync(Guid tenantId, ParametresComptables p, string? categorie,
+        ModePaiementDepense mode, CancellationToken ct)
+    {
+        var choisi = categorie is null ? null : await _db.CategoriesDepense.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.TenantId == tenantId && !c.IsDeleted && c.Nom == categorie)
+            .Select(c => c.CompteCharge).FirstOrDefaultAsync(ct);
+        var numeroCharge = string.IsNullOrWhiteSpace(choisi) ? DepensesService.CompteParDefaut(categorie) : choisi.Trim();
+        var charge = (await TrouverCompteAsync(tenantId, numeroCharge, ct))?.Id
+                     ?? throw new InvalidOperationException($"Compte de charges {numeroCharge} ({categorie ?? "sans catégorie"}) introuvable dans le plan comptable : créez-le ou choisissez un autre compte dans Dépenses → Budgets.");
+
+        var (numeroTreso, role, journal) = mode switch
+        {
+            ModePaiementDepense.Especes => (p.CompteCaisse, "Caisse", "CA"),
+            ModePaiementDepense.MobileMoney => (p.CompteMobileMoney, "Mobile Money", "BQ"),
+            _ => (p.CompteBanque, "Banque", "BQ")
+        };
+        return (charge, await CompteAsync(tenantId, numeroTreso, role, ct), journal);
+    }
+
     // ───────────────────────────── Rattrapage ─────────────────────────────
 
     public async Task<ResultatRattrapage> RattraperAsync(Guid tenantId, Guid utilisateurId, DateTime? depuis, CancellationToken ct = default)
@@ -263,6 +331,15 @@ public class LiaisonComptableService : ILiaisonComptableService
             try { if ((await ComptabiliserReglementCreditAsync(id, utilisateurId, ct)).Comptabilise) nbR++; }
             catch (Exception ex) { erreurs.Add($"Règlement crédit caisse : {ex.Message}"); _db.ChangeTracker.Clear(); }
 
+        // Paiements des bons de dépense : comptés avec les règlements
+        var depenses = await _db.PaiementsDepense.IgnoreQueryFilters()
+            .Where(x => x.TenantId == tenantId && !x.IsDeleted && (depuis == null || x.DatePaiement >= depuis)
+                        && !faites.Any(f => f.Source == "DEPENSE" && f.SourceId == x.Id))
+            .OrderBy(x => x.DatePaiement).Select(x => x.Id).ToListAsync(ct);
+        foreach (var id in depenses)
+            try { if ((await ComptabiliserPaiementDepenseAsync(id, utilisateurId, ct)).Comptabilise) nbR++; }
+            catch (Exception ex) { erreurs.Add($"Dépense : {ex.Message}"); _db.ChangeTracker.Clear(); }
+
         var dejaCaisse = await faites.Where(x => x.Source == "CAISSE").Select(x => x.SourceId).ToListAsync(ct);
         var sessions = await _commerce.Sessions.IgnoreQueryFilters()
             .Where(s => s.TenantId == tenantId && s.Statut == StatutSession.Cloturee && (depuis == null || s.DateCloture >= depuis))
@@ -281,7 +358,7 @@ public class LiaisonComptableService : ILiaisonComptableService
 
     /// <summary>Crée l'écriture (numérotée par journal et par année, validée ou en brouillon) et la trace de la pièce, en une transaction.</summary>
     private async Task<string> EnregistrerAsync(Guid tenantId, DateTime date, string journal, string libelle, List<Ligne> lignes,
-        Guid? factureId, string source, Guid sourceId, Guid utilisateurId, bool valider, CancellationToken ct, Action<Guid>? lier = null)
+        Guid? factureId, string source, Guid sourceId, Guid utilisateurId, bool valider, CancellationToken ct, Action<EcritureComptable>? lier = null)
     {
         lignes = lignes.Where(l => l.Debit != 0 || l.Credit != 0).ToList();
         var debit = lignes.Sum(l => l.Debit);
@@ -321,7 +398,7 @@ public class LiaisonComptableService : ILiaisonComptableService
             };
             _db.Ecritures.Add(ecriture);
             _db.Set<PieceComptabilisee>().Add(new PieceComptabilisee { TenantId = tenantId, Source = source, SourceId = sourceId, EcritureId = ecriture.Id });
-            lier?.Invoke(ecriture.Id);
+            lier?.Invoke(ecriture);
             await _db.SaveChangesAsync(ct);
             if (tx is not null) await tx.CommitAsync(ct);
             _log.LogInformation("Liaison comptable : {Source} {SourceId} → {Reference}", source, sourceId, ecriture.Reference);
