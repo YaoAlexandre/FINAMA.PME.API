@@ -9,10 +9,13 @@ namespace Finama.Commerce.Infrastructure.Services;
 /// Commandes clients : réserver des articles pour un client avant la vente finale.
 /// La réservation ne touche pas au stock physique ; elle réduit le stock VENDABLE (stock − réservé).
 /// La vente finale passe par la caisse (CreerVenteRequest.CommandeId) ; l'annulation libère la réservation.
+/// Une commande se prend même sans stock (produit à fabriquer ou à racheter) : le contrôle se fait à la vente finale.
+/// Une commande datée pour plus tard ne réserve qu'à partir de sa date.
 /// </summary>
 public interface ICommandeService
 {
     Task<List<CommandeDto>> ListerAsync(StatutCommande? statut, Guid? magasinId, CancellationToken ct = default);
+    Task<List<BesoinCommandeDto>> BesoinsAsync(Guid? magasinId, CancellationToken ct = default);
     Task<CommandeDto?> ObtenirAsync(Guid id, CancellationToken ct = default);
     Task<CommandeDto> CreerAsync(CreerCommandeRequest request, CancellationToken ct = default);
     Task<CommandeDto> AnnulerAsync(Guid id, string? motif, CancellationToken ct = default);
@@ -35,8 +38,10 @@ public class CommandeService : ICommandeService
         var q = _db.Commandes.AsNoTracking().Include(c => c.Lignes).AsQueryable();
         if (statut is { } s) q = q.Where(c => c.Statut == s);
         if (magasinId is { } m) q = q.Where(c => c.MagasinId == m);
-        // En attente : les plus anciennes d'abord (à traiter) ; sinon les plus récentes
-        q = statut == StatutCommande.EnAttente ? q.OrderBy(c => c.DateCommande) : q.OrderByDescending(c => c.DateCommande);
+        // En attente : par date prévue puis les plus anciennes d'abord (à traiter) ; sinon les plus récentes
+        q = statut == StatutCommande.EnAttente
+            ? q.OrderBy(c => c.DatePrevue ?? c.DateCommande.Date).ThenBy(c => c.DateCommande)
+            : q.OrderByDescending(c => c.DateCommande);
         var commandes = await q.Take(300).ToListAsync(ct);
         return await VersDtosAsync(commandes, ct);
     }
@@ -58,6 +63,13 @@ public class CommandeService : ICommandeService
             throw new BusinessRuleException("Quantité invalide.");
         if (request.FraisLivraison < 0)
             throw new BusinessRuleException("Frais de livraison invalides.");
+        var aujourdhui = DateTime.UtcNow.Date;
+        DateTime? datePrevue = request.DatePrevue?.Date;
+        if (datePrevue < aujourdhui)
+            throw new BusinessRuleException("La date prévue est déjà passée.");
+        if (datePrevue > aujourdhui.AddYears(1))
+            throw new BusinessRuleException("La date prévue est trop lointaine (un an au plus).");
+        if (datePrevue == aujourdhui) datePrevue = null;   // aujourd'hui = tout de suite
 
         var id = await _db.ExecuterAsync(async () =>
         {
@@ -75,11 +87,8 @@ public class CommandeService : ICommandeService
             var lignes = request.Lignes.GroupBy(l => l.ProduitId).Select(g => new { ProduitId = g.Key, Quantite = g.Sum(x => x.Quantite) }).ToList();
             var ids = lignes.Select(l => l.ProduitId).ToList();
             var produits = await _db.Produits.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
-            var parametres = await _db.ParametresOuDefautAsync(ct);
-            var stocks = await _db.StocksProduits.AsNoTracking()
-                .Where(s => s.MagasinId == request.MagasinId && ids.Contains(s.ProduitId))
-                .ToDictionaryAsync(s => s.ProduitId, s => s.Quantite, ct);
-            var reserves = await Reservations.ParProduitAsync(_db, request.MagasinId, null, ids, ct);
+            // Pas de contrôle de stock ici : une commande se prend aussi pour ce qui reste à produire ou à racheter.
+            // Le stock est vérifié à la vente finale ; la page Commandes montre ce qu'il manque (BesoinsAsync).
 
             var commande = new Commande
             {
@@ -93,7 +102,8 @@ public class CommandeService : ICommandeService
                 Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()[..Math.Min(200, request.Note.Trim().Length)],
                 LivreurId = request.LivreurId,
                 LieuLivraison = request.LivreurId is null || string.IsNullOrWhiteSpace(request.LieuLivraison) ? null : request.LieuLivraison.Trim(),
-                FraisLivraison = request.LivreurId is null ? 0 : request.FraisLivraison
+                FraisLivraison = request.LivreurId is null ? 0 : request.FraisLivraison,
+                DatePrevue = datePrevue
             };
 
             foreach (var l in lignes)
@@ -102,13 +112,6 @@ public class CommandeService : ICommandeService
                     throw new NotFoundException("Article introuvable ou inactif.");
                 if (!produit.EstVenduAuPoids && produit.Unite == UniteMesure.Piece && l.Quantite != decimal.Truncate(l.Quantite))
                     throw new BusinessRuleException($"« {produit.Libelle} » ne se vend qu'à l'unité.");
-
-                if (produit.GereStock && !parametres.AutoriserStockNegatif)
-                {
-                    var disponible = stocks.GetValueOrDefault(produit.Id) - reserves.GetValueOrDefault(produit.Id);
-                    if (disponible < l.Quantite)
-                        throw new BusinessRuleException($"Stock insuffisant pour « {produit.Libelle} » (disponible : {Math.Max(0, disponible):0.###}).");
-                }
 
                 commande.Lignes.Add(new CommandeLigne
                 {
@@ -163,7 +166,49 @@ public class CommandeService : ICommandeService
             c.VenteId, c.VenteId is { } vi ? tickets.GetValueOrDefault(vi) : null,
             c.DateCloture, c.MotifAnnulation,
             c.Lignes.OrderBy(l => l.Libelle).Select(l => new CommandeLigneDto(l.ProduitId, l.Libelle, l.Quantite, l.PrixUnitaireTTC)).ToList()
+            , c.DatePrevue
         )).ToList();
+    }
+
+    /// <summary>
+    /// Ce qu'il faut pour servir les commandes en attente : par article, quantité commandée (aujourd'hui ou en retard / plus tard),
+    /// stock actuel et quantité manquante à produire ou acheter. Les services (sans stock) sont ignorés.
+    /// </summary>
+    public async Task<List<BesoinCommandeDto>> BesoinsAsync(Guid? magasinId, CancellationToken ct = default)
+    {
+        var aujourdhui = DateTime.UtcNow.Date;
+        var lignes = await (from l in _db.CommandeLignes
+                            join c in _db.Commandes on l.CommandeId equals c.Id
+                            where (magasinId == null || c.MagasinId == magasinId) && c.Statut == StatutCommande.EnAttente
+                            select new { l.ProduitId, l.Libelle, l.Quantite, CommandeId = c.Id, c.DatePrevue, c.MagasinId })
+            .AsNoTracking().ToListAsync(ct);
+        if (lignes.Count == 0) return [];
+
+        var ids = lignes.Select(l => l.ProduitId).Distinct().ToList();
+        var produits = await _db.Produits.AsNoTracking().Where(p => ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.Libelle, p.Type }).ToDictionaryAsync(p => p.Id, ct);
+        // Stock des seuls points de vente qui ont ces commandes (pas l'entrepôt ni les autres magasins)
+        var magasins = lignes.Select(l => l.MagasinId).Distinct().ToList();
+        var stocks = await _db.StocksProduits.AsNoTracking()
+            .Where(s => magasins.Contains(s.MagasinId) && ids.Contains(s.ProduitId))
+            .GroupBy(s => s.ProduitId).Select(g => new { g.Key, Total = g.Sum(s => s.Quantite) })
+            .ToDictionaryAsync(s => s.Key, s => s.Total, ct);
+
+        return lignes
+            .Where(l => !produits.TryGetValue(l.ProduitId, out var p) || p.Type != TypeProduit.Service)
+            .GroupBy(l => l.ProduitId)
+            .Select(g =>
+            {
+                var maintenant = g.Where(l => l.DatePrevue is null || l.DatePrevue <= aujourdhui).Sum(l => l.Quantite);
+                var plusTard = g.Where(l => l.DatePrevue > aujourdhui).Sum(l => l.Quantite);
+                var stock = stocks.GetValueOrDefault(g.Key);
+                return new BesoinCommandeDto(
+                    g.Key, produits.TryGetValue(g.Key, out var p) ? p.Libelle : g.First().Libelle,
+                    maintenant, plusTard, stock, Math.Max(0, maintenant + plusTard - Math.Max(0, stock)),
+                    g.Min(l => l.DatePrevue ?? aujourdhui), g.Select(l => l.CommandeId).Distinct().Count());
+            })
+            .OrderByDescending(b => b.AProduire > 0).ThenBy(b => b.ProchaineDate).ThenBy(b => b.Libelle)
+            .ToList();
     }
 
     /// <summary>Numéro continu par entreprise et par année (CMD-2026-000001), atomique comme celui des tickets.</summary>
@@ -181,15 +226,20 @@ WHERE TenantId = {0} AND Cle = {1} AND Annee = {2};";
     }
 }
 
-/// <summary>Quantités réservées par les commandes en attente d'un point de vente.</summary>
+/// <summary>
+/// Quantités réservées par les commandes en attente d'un point de vente.
+/// Une commande datée pour plus tard ne réserve rien avant sa date : le stock du jour reste vendable.
+/// </summary>
 public static class Reservations
 {
     public static async Task<Dictionary<Guid, decimal>> ParProduitAsync(ICommerceDbContext db, Guid magasinId, Guid? exclureCommandeId,
                                                                         IReadOnlyCollection<Guid>? produitIds, CancellationToken ct)
     {
+        var aujourdhui = DateTime.UtcNow.Date;
         var q = from l in db.CommandeLignes
                 join c in db.Commandes on l.CommandeId equals c.Id
                 where c.MagasinId == magasinId && c.Statut == StatutCommande.EnAttente
+                      && (c.DatePrevue == null || c.DatePrevue <= aujourdhui)
                 select new { l.ProduitId, l.Quantite, c.Id };
         if (exclureCommandeId is { } exclue) q = q.Where(x => x.Id != exclue);
         if (produitIds is not null) q = q.Where(x => produitIds.Contains(x.ProduitId));

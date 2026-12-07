@@ -5,31 +5,43 @@ using ClosedXML.Excel;
 namespace Finama.API.Imports;
 
 /// <summary>
-/// Lecture souple d'un fichier Excel fourni par un client : la ligne d'en-têtes est cherchée dans les
-/// 10 premières lignes, et chaque colonne est reconnue par plusieurs intitulés possibles
-/// (« Nom & Prénom », « Nom », « Client »… ; accents, espaces et ponctuation ignorés).
+/// Lecture souple d'un fichier Excel fourni par un client : chaque feuille du classeur est lue (une feuille par jour,
+/// par mois…), la ligne d'en-têtes est cherchée dans les 20 premières lignes de chaque feuille, et chaque colonne est
+/// reconnue par plusieurs intitulés possibles (« Nom & Prénom », « Nom et prénoms », « Client »… ; accents, espaces et
+/// ponctuation ignorés). Les colonnes peuvent être placées différemment d'une feuille à l'autre.
 /// </summary>
 public sealed class LecteurExcel
 {
     public const int LignesMax = 5000;
     public const long TailleMax = 5 * 1024 * 1024;
 
-    private readonly IXLWorksheet _feuille;
-    private readonly int _ligneEntetes;
-    private readonly Dictionary<string, int> _colonnes;           // champ → n° de colonne
+    /// <summary>
+    /// Numéro de ligne renvoyé à l'écran : n° de ligne Excel sur la 1re feuille lue, puis
+    /// (rang de la feuille × <see cref="PasFeuille"/>) + n° de ligne sur les suivantes (unique dans tout le classeur).
+    /// </summary>
+    public const int PasFeuille = 100_000;
+
+    private sealed record FeuilleLue(IXLWorksheet Feuille, int Rang, int LigneEntetes, Dictionary<string, int> Colonnes);
+
+    private readonly List<FeuilleLue> _feuilles;
     public IReadOnlyDictionary<string, string> EntetesTrouves { get; }   // champ → intitulé lu dans le fichier
 
-    private LecteurExcel(IXLWorksheet feuille, int ligneEntetes, Dictionary<string, int> colonnes, Dictionary<string, string> entetes)
+    /// <summary>Noms des feuilles lues, dans l'ordre (rang 0, 1, 2…).</summary>
+    public IReadOnlyList<string> FeuillesLues => _feuilles.Select(f => f.Feuille.Name).ToList();
+
+    /// <summary>Feuilles qui contiennent des données mais sans en-tête reconnu (signalées à l'utilisateur).</summary>
+    public IReadOnlyList<string> FeuillesIgnorees { get; }
+
+    private LecteurExcel(List<FeuilleLue> feuilles, Dictionary<string, string> entetes, List<string> ignorees)
     {
-        _feuille = feuille;
-        _ligneEntetes = ligneEntetes;
-        _colonnes = colonnes;
+        _feuilles = feuilles;
         EntetesTrouves = entetes;
+        FeuillesIgnorees = ignorees;
     }
 
     /// <summary>
-    /// Ouvre le classeur et repère les colonnes. champs : champ → intitulés acceptés ; obligatoire : champ sans lequel
-    /// la feuille n'est pas reconnue. Lève <see cref="InvalidDataException"/> avec un message clair si le fichier ne convient pas.
+    /// Ouvre le classeur et repère les colonnes de chaque feuille. champs : champ → intitulés acceptés ; obligatoire : champ sans
+    /// lequel une feuille n'est pas lue. Lève <see cref="InvalidDataException"/> avec un message clair si aucune feuille ne convient.
     /// </summary>
     public static LecteurExcel Ouvrir(Stream flux, IReadOnlyDictionary<string, string[]> champs, string obligatoire, string libelleObligatoire)
     {
@@ -38,18 +50,23 @@ public sealed class LecteurExcel
         catch { throw new InvalidDataException("Fichier illisible : enregistrez-le au format Excel .xlsx (Fichier → Enregistrer sous)."); }
 
         var synonymes = champs.ToDictionary(c => c.Key, c => c.Value.Select(Normaliser).ToHashSet());
+        var feuilles = new List<FeuilleLue>();
+        var entetesTrouves = new Dictionary<string, string>();
+        var ignorees = new List<string>();
 
-        foreach (var feuille in classeur.Worksheets)
+        foreach (var feuille in classeur.Worksheets.Where(f => f.Visibility == XLWorksheetVisibility.Visible))
         {
+            if (feuille.LastRowUsed() is null) continue;   // feuille vide
             var derniereColonne = feuille.LastColumnUsed()?.ColumnNumber() ?? 0;
-            var derniereLigne = Math.Min(feuille.LastRowUsed()?.RowNumber() ?? 0, 10);
-            for (var ligne = 1; ligne <= derniereLigne; ligne++)
+            var derniereLigne = Math.Min(feuille.LastRowUsed()?.RowNumber() ?? 0, 20);
+            FeuilleLue? lue = null;
+            for (var ligne = 1; ligne <= derniereLigne && lue is null; ligne++)
             {
                 var colonnes = new Dictionary<string, int>();
                 var entetes = new Dictionary<string, string>();
                 for (var col = 1; col <= derniereColonne; col++)
                 {
-                    var brut = feuille.Cell(ligne, col).GetString().Trim();
+                    var brut = Texte(feuille.Cell(ligne, col));
                     var n = Normaliser(brut);
                     if (n.Length == 0) continue;
                     var champ = synonymes.FirstOrDefault(s => !colonnes.ContainsKey(s.Key) && s.Value.Contains(n)).Key;
@@ -58,26 +75,68 @@ public sealed class LecteurExcel
                     entetes[champ] = brut;
                 }
                 if (colonnes.ContainsKey(obligatoire))
-                    return new LecteurExcel(feuille, ligne, colonnes, entetes);
+                {
+                    lue = new FeuilleLue(feuille, feuilles.Count, ligne, colonnes);
+                    foreach (var (k, v) in entetes) entetesTrouves.TryAdd(k, v);
+                }
             }
+            if (lue is not null) feuilles.Add(lue);
+            else ignorees.Add(feuille.Name);
         }
 
-        throw new InvalidDataException($"Colonne « {libelleObligatoire} » introuvable. Téléchargez le modèle Excel et recopiez-y vos lignes, ou renommez l'en-tête de la colonne.");
+        if (feuilles.Count == 0)
+            throw new InvalidDataException($"Colonne « {libelleObligatoire} » introuvable. Téléchargez le modèle Excel et recopiez-y vos lignes, ou renommez l'en-tête de la colonne.");
+        return new LecteurExcel(feuilles, entetesTrouves, ignorees);
     }
 
-    public bool A(string champ) => _colonnes.ContainsKey(champ);
+    /// <summary>Le champ a été trouvé sur au moins une feuille.</summary>
+    public bool A(string champ) => _feuilles.Any(f => f.Colonnes.ContainsKey(champ));
 
-    /// <summary>Lignes de données non vides (n° de ligne Excel + accès aux cellules). Au plus <see cref="LignesMax"/>.</summary>
+    /// <summary>
+    /// Avertissement à afficher : feuilles lues quand il y en a plusieurs, feuilles ignorées faute d'en-tête reconnu.
+    /// null si une seule feuille et rien d'ignoré.
+    /// </summary>
+    public string? Avertissement(string libelleObligatoire)
+    {
+        var parties = new List<string>();
+        if (_feuilles.Count > 1)
+            parties.Add($"{_feuilles.Count} feuilles lues : {string.Join(", ", _feuilles.Select(f => $"« {f.Feuille.Name} »"))}.");
+        if (FeuillesIgnorees.Count > 0)
+            parties.Add($"Feuille(s) non lue(s), sans colonne « {libelleObligatoire} » reconnue : {string.Join(", ", FeuillesIgnorees.Select(f => $"« {f} »"))}.");
+        return parties.Count == 0 ? null : string.Join(" ", parties);
+    }
+
+    /// <summary>Lignes de données non vides de toutes les feuilles lues. Au plus <see cref="LignesMax"/> en tout.</summary>
     public IEnumerable<LigneExcel> Lignes()
     {
-        var derniere = _feuille.LastRowUsed()?.RowNumber() ?? _ligneEntetes;
-        if (derniere - _ligneEntetes > LignesMax)
+        var total = _feuilles.Sum(f => (f.Feuille.LastRowUsed()?.RowNumber() ?? f.LigneEntetes) - f.LigneEntetes);
+        if (total > LignesMax)
             throw new InvalidDataException($"Fichier trop long : {LignesMax} lignes au maximum par import. Coupez-le en plusieurs fichiers.");
 
-        for (var l = _ligneEntetes + 1; l <= derniere; l++)
+        foreach (var f in _feuilles)
         {
-            var ligne = new LigneExcel(_feuille.Row(l), _colonnes);
-            if (!ligne.EstVide) yield return ligne;
+            var derniere = f.Feuille.LastRowUsed()?.RowNumber() ?? f.LigneEntetes;
+            for (var l = f.LigneEntetes + 1; l <= derniere; l++)
+            {
+                var ligne = new LigneExcel(f.Feuille.Row(l), f.Colonnes, f.Rang * PasFeuille + l);
+                if (!ligne.EstVide) yield return ligne;
+            }
+        }
+    }
+
+    /// <summary>Texte d'une cellule sans jamais lever d'exception (formule en erreur « #N/A », valeur non calculée…).</summary>
+    internal static string Texte(IXLCell cellule)
+    {
+        try
+        {
+            if (cellule.IsEmpty()) return "";
+            var v = cellule.CachedValue;
+            if (v.IsError) return "";
+            return v.ToString(CultureInfo.CurrentCulture).Trim();
+        }
+        catch
+        {
+            try { return cellule.GetString().Trim(); } catch { return ""; }
         }
     }
 
@@ -121,27 +180,39 @@ public sealed class LigneExcel
     private readonly IXLRow _ligne;
     private readonly Dictionary<string, int> _colonnes;
 
-    internal LigneExcel(IXLRow ligne, Dictionary<string, int> colonnes)
+    internal LigneExcel(IXLRow ligne, Dictionary<string, int> colonnes, int numero)
     {
         _ligne = ligne;
         _colonnes = colonnes;
+        Numero = numero;
     }
 
-    public int Numero => _ligne.RowNumber();
+    /// <summary>N° de ligne Excel (1re feuille lue) ou rang de la feuille × PasFeuille + n° de ligne (feuilles suivantes).</summary>
+    public int Numero { get; }
 
-    public bool EstVide => _colonnes.Values.All(c => _ligne.Cell(c).IsEmpty() || string.IsNullOrWhiteSpace(_ligne.Cell(c).GetString()));
+    public bool EstVide => _colonnes.Values.All(c => TexteCellule(_ligne.Cell(c)) is null);
 
     /// <summary>Texte de la cellule (un nombre est écrit sans décimales inutiles ni séparateur : 0709336832 reste tel quel s'il est en texte).</summary>
     public string? Texte(string champ)
+        => _colonnes.TryGetValue(champ, out var col) ? TexteCellule(_ligne.Cell(col)) : null;
+
+    /// <summary>Valeur calculée comprise pour une formule ; une formule en erreur (« #N/A »…) compte comme vide.</summary>
+    private static string? TexteCellule(IXLCell cellule)
     {
-        if (!_colonnes.TryGetValue(champ, out var col)) return null;
-        var cellule = _ligne.Cell(col);
-        if (cellule.IsEmpty()) return null;
         string t;
-        if (cellule.DataType == XLDataType.Number)
-            t = cellule.GetDouble().ToString("0.##########", CultureInfo.InvariantCulture).Replace('.', ',');   // décimale en virgule : jamais confondue avec un point de milliers
-        else
-            t = cellule.GetString();
+        try
+        {
+            if (cellule.IsEmpty()) return null;
+            var v = cellule.CachedValue;
+            if (v.IsError || v.IsBlank) return null;
+            t = v.IsNumber
+                ? v.GetNumber().ToString("0.##########", CultureInfo.InvariantCulture).Replace('.', ',')   // décimale en virgule : jamais confondue avec un point de milliers
+                : v.ToString(CultureInfo.CurrentCulture);
+        }
+        catch
+        {
+            try { t = cellule.GetString(); } catch { return null; }
+        }
         t = t.Replace(' ', ' ').Trim();
         return t.Length == 0 ? null : t;
     }

@@ -13,6 +13,7 @@ public class CommandeConfiguration : IEntityTypeConfiguration<Commande>
         builder.Property(c => c.Numero).IsRequired().HasMaxLength(30);
         builder.Property(c => c.FraisLivraison).HasPrecision(18, 2);
         builder.Property(c => c.TotalEstime).HasPrecision(18, 2);
+        builder.Property(c => c.DatePrevue).HasColumnType("date");
 
         builder.HasMany(c => c.Lignes)
                .WithOne()

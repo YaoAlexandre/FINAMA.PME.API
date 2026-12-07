@@ -143,7 +143,7 @@ public class AlertesPushService : BackgroundService
                 if (plan != PlanAbonnement.Trial)
                 {
                     var attente = await commerce.Commandes.IgnoreQueryFilters()
-                        .Where(c => c.TenantId == tenantId && c.Statut == StatutCommande.EnAttente)
+                        .Where(c => c.TenantId == tenantId && c.Statut == StatutCommande.EnAttente && (c.DatePrevue == null || c.DatePrevue <= DateTime.UtcNow.Date))
                         .Select(c => new { c.ClientNom, c.TotalEstime })
                         .ToListAsync(ct);
                     if (attente.Count > 0)

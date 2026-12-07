@@ -361,6 +361,9 @@ namespace Finama.Commerce.Migrations
                     b.Property<DateTime>("DateCommande")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DatePrevue")
+                        .HasColumnType("date");
+
                     b.Property<decimal>("FraisLivraison")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");

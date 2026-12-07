@@ -34,6 +34,11 @@ public class CommandesController : ControllerBase
     public async Task<IActionResult> NombreEnAttente([FromQuery] Guid? magasinId, CancellationToken ct)
         => Ok(new { nombre = await _commandes.NombreEnAttenteAsync(magasinId, ct) });
 
+    /// <summary>Par article : commandé, en stock, à produire (commandes en attente du point de vente).</summary>
+    [HttpGet("besoins")]
+    public async Task<IActionResult> Besoins([FromQuery] Guid? magasinId, CancellationToken ct)
+        => Ok(await _commandes.BesoinsAsync(magasinId, ct));
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Obtenir(Guid id, CancellationToken ct)
         => await _commandes.ObtenirAsync(id, ct) is { } c ? Ok(c) : NotFound();

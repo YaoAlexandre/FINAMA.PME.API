@@ -24,6 +24,7 @@ public class ProduitsController : ControllerBase
     public async Task<IActionResult> GetProduits([FromQuery] string? recherche, [FromQuery] Guid? magasinId, CancellationToken ct)
     {
         var mag = await _context.MagasinParDefautAsync(magasinId, ct) ?? Guid.Empty;
+        var aujourdhui = DateTime.UtcNow.Date;   // commandes datées pour plus tard : pas encore réservées
 
         var query = _context.Produits.AsNoTracking().AsQueryable();
 
@@ -57,7 +58,8 @@ public class ProduitsController : ControllerBase
                     .FirstOrDefault(),
                 // Réservé par les commandes en attente de ce point de vente (non vendable aux autres clients)
                 StockReserve = _context.CommandeLignes
-                    .Where(l => l.ProduitId == p.Id && _context.Commandes.Any(c => c.Id == l.CommandeId && c.MagasinId == mag && c.Statut == StatutCommande.EnAttente))
+                    .Where(l => l.ProduitId == p.Id && _context.Commandes.Any(c => c.Id == l.CommandeId && c.MagasinId == mag && c.Statut == StatutCommande.EnAttente
+                        && (c.DatePrevue == null || c.DatePrevue <= aujourdhui)))
                     .Sum(l => (decimal?)l.Quantite) ?? 0,
                 p.SeuilReappro,
                 p.SuiviLots,

@@ -43,10 +43,12 @@ public class ImportsCommerceController : ControllerBase
 
     private static readonly Dictionary<string, string[]> ChampsClients = new()
     {
-        ["nom"] = ["Nom & Prénom", "Nom et prénom", "Nom prénom", "Nom prénoms", "Nom", "Client", "Nom du client", "Nom complet", "Prénom et nom", "Clients"],
-        ["telephone"] = ["Téléphone", "Tel", "Tél", "Numéro", "Numéro de téléphone", "N° téléphone", "Contact", "Portable", "Mobile", "Cellulaire", "Téléphones"],
+        ["nom"] = ["Nom & Prénom", "Nom et prénom", "Nom prénom", "Nom prénoms", "Nom", "Client", "Nom du client", "Nom complet", "Prénom et nom", "Clients",
+                  "Nom et prénoms", "Noms et prénoms", "Nom & Prénoms", "Noms", "Nom client", "Nom de la cliente", "Cliente", "Clientes",
+                  "Nom et prénom du client", "Nom et prénoms du client", "Prénoms et nom", "Identité", "Nom du contact"],
+        ["telephone"] = ["Téléphone", "Tel", "Tél", "Numéro", "Numéro de téléphone", "N° téléphone", "Contact", "Portable", "Mobile", "Cellulaire", "Téléphones", "Numéro de tel", "Numéro tel", "N° de téléphone", "Tel client", "Téléphone client", "Contacts", "Numéro client", "Contact client"],
         ["canal"] = ["Canal", "Canal de contact", "Moyen de contact", "Source", "Réseau"],
-        ["adresse"] = ["Adresse", "Adresses", "Quartier", "Localisation", "Lieu", "Commune", "Ville", "Adresse de livraison", "Lieu de livraison"],
+        ["adresse"] = ["Adresse", "Adresses", "Quartier", "Localisation", "Lieu", "Commune", "Ville", "Adresse de livraison", "Lieu de livraison", "Zone", "Zone de livraison", "Lieu d'habitation", "Domicile", "Quartier / Commune", "Commune / Quartier", "Adresse client"],
         ["commentaire"] = ["Commentaire", "Commentaires", "Note", "Notes", "Remarque", "Remarques", "Observation", "Observations"],
         ["email"] = ["E-mail", "Email", "Mail", "Courriel", "Adresse e-mail"],
     };
@@ -111,7 +113,8 @@ public class ImportsCommerceController : ControllerBase
             var lecteur = LecteurExcel.Ouvrir(flux, ChampsClients, "nom", "Nom & Prénom");
             var lignes = LireLignes(lecteur, ChampsClients.Keys);
             if (lignes.Count == 0) return UnprocessableEntity(new { message = "Aucune ligne à importer sous les en-têtes." });
-            return Ok(await AnalyserClientsAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, false, 0, ct));
+            var analyse = await AnalyserClientsAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, false, 0, ct);
+            return Ok(analyse with { Avertissement = lecteur.Avertissement("Nom & Prénom"), Feuilles = lecteur.FeuillesLues.ToList() });
         }
         catch (InvalidDataException ex) { return UnprocessableEntity(new { message = ex.Message }); }
     }
@@ -230,7 +233,7 @@ public class ImportsCommerceController : ControllerBase
                 return UnprocessableEntity(new { message = "Colonne « Prix de vente » introuvable. Téléchargez le modèle Excel ou renommez l'en-tête de la colonne." });
             var lignes = LireLignes(lecteur, ChampsStock.Keys);
             if (lignes.Count == 0) return UnprocessableEntity(new { message = "Aucune ligne à importer sous les en-têtes." });
-            return await AnalyserStockAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, magasinId, existants, false, 0, ct);
+            return await AnalyserStockAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, magasinId, existants, false, 0, ct, lecteur);
         }
         catch (InvalidDataException ex) { return UnprocessableEntity(new { message = ex.Message }); }
     }
@@ -256,7 +259,7 @@ public class ImportsCommerceController : ControllerBase
         string? Categorie, string? Reference, string? CodeBarres, decimal? Seuil);
 
     private async Task<IActionResult> AnalyserStockAsync(List<LigneSaisieImport> saisies, List<string> colonnes, string? nomFichier,
-        Guid? magasinId, string? existants, bool confirmer, int nbExclues, CancellationToken ct)
+        Guid? magasinId, string? existants, bool confirmer, int nbExclues, CancellationToken ct, LecteurExcel? lecteur = null)
     {
         var ajouter = string.Equals(existants, "ajouter", StringComparison.OrdinalIgnoreCase);
 
@@ -445,7 +448,9 @@ public class ImportsCommerceController : ControllerBase
             resultat.Count(r => r.Statut is "ok" or "cree"),
             resultat.Count(r => r.Statut is "existant" or "ajoute" or "ignore"),
             resultat.Count(r => r.Statut == "erreur"),
-            enregistrees, colonnes, resultat, $"Magasin : {magasin.Nom}", ColonnesStock, nomFichier);
+            enregistrees, colonnes, resultat,
+            lecteur?.Avertissement("Désignation") is { } lu ? $"Magasin : {magasin.Nom}. {lu}" : $"Magasin : {magasin.Nom}",
+            ColonnesStock, nomFichier, lecteur?.FeuillesLues.ToList());
 
         if (confirmer)
         {
