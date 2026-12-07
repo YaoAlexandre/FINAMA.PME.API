@@ -32,6 +32,11 @@ public static class Perm
     public const string AdminUtilisateurs = "admin.utilisateurs";
     public const string AdminParametres = "admin.parametres";
     public const string ClientsImporter = "clients.importer";
+
+    // Dépenses
+    public const string DepensesDemander = "depenses.demander";
+    public const string DepensesValider = "depenses.valider";
+    public const string DepensesPayer = "depenses.payer";
 }
 
 public static class PermissionsFinama
@@ -46,6 +51,7 @@ public static class PermissionsFinama
         new("VENTES", "Ventes & Devis", "bi-file-earmark-check", ModuleFinama.GestionCommerciale),
         new("CAISSE", "Caisse", "bi-cash-coin", ModuleFinama.Commerce),
         new("STOCK", "Stock & catalogue", "bi-box-seam", ModuleFinama.Commerce),
+        new("DEPENSES", "Dépenses", "bi-wallet", ModuleFinama.Depenses),
         new("ADMIN", "Administration", "bi-gear", null),
     ];
 
@@ -67,6 +73,10 @@ public static class PermissionsFinama
         new(Perm.StockGerer, "STOCK", "Gérer articles et stock", "Créer et modifier les articles, réceptionner, ajuster, imprimer les étiquettes."),
         new(Perm.StockInventaire, "STOCK", "Faire les inventaires", "Ouvrir un inventaire et saisir les comptages."),
 
+        new(Perm.DepensesDemander, "DEPENSES", "Demander une dépense", "Créer et suivre ses demandes de dépense, joindre devis et justificatifs."),
+        new(Perm.DepensesValider, "DEPENSES", "Valider les dépenses", "Valider, refuser, reporter ou faire modifier les demandes ; voir tout le registre."),
+        new(Perm.DepensesPayer, "DEPENSES", "Payer les dépenses", "Enregistrer les paiements des dépenses validées et leurs preuves ; voir tout le registre."),
+
         new(Perm.AdminUtilisateurs, "ADMIN", "Gérer les utilisateurs", "Créer les accès, attribuer les profils, réinitialiser les mots de passe."),
         new(Perm.AdminParametres, "ADMIN", "Paramètres de l'entreprise", "Entreprise, logo, magasins, options, clôtures (inventaire, exercice)."),
         new(Perm.ClientsImporter, "ADMIN", "Importer des clients (Excel)", "Ajouter une liste de clients depuis un fichier Excel, après vérification. Chaque import est noté dans un journal."),
@@ -78,9 +88,9 @@ public static class PermissionsFinama
         new(RoleUtilisateur.AdminTenant, "Administrateur (gérant)", "Accès total à l'entreprise.",
             Toutes.Select(p => p.Code).ToArray()),
         new(RoleUtilisateur.Comptable, "Comptable", "Comptabilité complète ; consulte et facture les devis.",
-            [Perm.ComptaConsulter, Perm.ComptaSaisir, Perm.ComptaValider, Perm.VentesTousDevis, Perm.VentesFacturer]),
+            [Perm.ComptaConsulter, Perm.ComptaSaisir, Perm.ComptaValider, Perm.VentesTousDevis, Perm.VentesFacturer, Perm.DepensesDemander, Perm.DepensesPayer]),
         new(RoleUtilisateur.Collaborateur, "Aide-comptable", "Saisie en brouillon, sans validation.",
-            [Perm.ComptaConsulter, Perm.ComptaSaisir]),
+            [Perm.ComptaConsulter, Perm.ComptaSaisir, Perm.DepensesDemander]),
         new(RoleUtilisateur.Commercial, "Commercial / vendeur", "Devis et clients ; caisse et stock dans une petite structure.",
             [Perm.VentesDevis, Perm.VentesFacturer, Perm.CaisseVendre, Perm.StockConsulter, Perm.StockGerer, Perm.StockInventaire]),
         new(RoleUtilisateur.Caissier, "Caissier / caissière", "Caisse uniquement ; annulation validée par le gérant.",

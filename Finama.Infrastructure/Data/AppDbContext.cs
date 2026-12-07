@@ -46,6 +46,10 @@ public class AppDbContext : DbContext
     public DbSet<Immobilisation> Immobilisations => Set<Immobilisation>();
     public DbSet<DotationImmobilisation> DotationsImmobilisation => Set<DotationImmobilisation>();
     public DbSet<RapprochementBancaire> RapprochementsBancaires => Set<RapprochementBancaire>();
+    public DbSet<Depense> Depenses => Set<Depense>();
+    public DbSet<PaiementDepense> PaiementsDepense => Set<PaiementDepense>();
+    public DbSet<PieceDepense> PiecesDepense => Set<PieceDepense>();
+    public DbSet<EvenementDepense> EvenementsDepense => Set<EvenementDepense>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

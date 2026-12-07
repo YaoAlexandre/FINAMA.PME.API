@@ -62,9 +62,9 @@ public class ModulesController : ControllerBase
         var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
         if (tenant is null) return NotFound(new { message = "Entreprise introuvable." });
 
-        var modules = (ModuleFinama)request.Modules & ModuleFinama.Tous;   // ignore les bits inconnus
-        if (modules == ModuleFinama.Aucun)
-            return BadRequest(new { message = "Activez au moins un module. Pour couper l'accès, suspendez l'entreprise." });
+        var modules = (ModuleFinama)request.Modules & ModuleFinama.Valides;   // ignore les bits inconnus
+        if ((modules & ModuleFinama.Tous) == ModuleFinama.Aucun)
+            return BadRequest(new { message = "Activez au moins un module principal (Compta, Ventes ou Commerce). Pour couper l'accès, suspendez l'entreprise." });
 
         tenant.Modules = modules;
         await _db.SaveChangesAsync(ct);
@@ -83,6 +83,7 @@ public class ModulesController : ControllerBase
         comptabilite = m.HasFlag(ModuleFinama.Comptabilite),
         gestionCommerciale = m.HasFlag(ModuleFinama.GestionCommerciale),
         commerce = m.HasFlag(ModuleFinama.Commerce),
+        depenses = m.HasFlag(ModuleFinama.Depenses),
     };
 
     public record ModifierModulesRequest(int Modules);

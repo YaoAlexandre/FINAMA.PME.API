@@ -22,6 +22,9 @@ public class ModulesMiddleware
         ("/api/exports/inventaires", ModuleFinama.Commerce),
         ("/api/exports/clients", ModuleFinama.Commerce),
 
+        // Dépenses (option activée entreprise par entreprise)
+        ("/api/depenses", ModuleFinama.Depenses),
+
         // Ventes & Devis (module « Gestion commerciale »)
         ("/api/devis", ModuleFinama.GestionCommerciale),
 

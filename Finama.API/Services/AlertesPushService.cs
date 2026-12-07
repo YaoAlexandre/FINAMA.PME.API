@@ -14,6 +14,7 @@ namespace Finama.API.Services;
 ///  • lots périmés ou qui périment sous 10 jours   → gestion du stock      (1 fois par jour)
 ///  • factures de vente en retard de paiement       → compta / facturation  (1 fois par jour)
 ///  • devis accepté                                  → auteur du devis + « voir tous les devis » (1 fois par devis)
+///  • dépenses (à partir de 8 h) : à valider depuis 24 h, à payer pour demain, justificatifs manquants (1 fois par jour)
 ///  • fin de journée (à partir de 18 h) : commandes réservées non vendues → caisse (1 fois par jour, abonnés payants)
 /// Une alerte déjà envoyée n'est jamais répétée (table NotificationsEnvoyees).
 /// </summary>
@@ -22,6 +23,7 @@ public class AlertesPushService : BackgroundService
     private static readonly TimeSpan Intervalle = TimeSpan.FromMinutes(30);
     private const int JoursPeremption = 10;
     private const int HeureFinJournee = 18;   // heure de Lomé (= UTC)
+    private const int HeureRelancesDepenses = 8;
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<AlertesPushService> _log;
@@ -178,6 +180,10 @@ public class AlertesPushService : BackgroundService
             }
         }
 
+        // ── Dépenses : relances du matin (à partir de 8 h) ──
+        if (modules.HasFlag(ModuleFinama.Depenses) && DateTime.UtcNow.Hour >= HeureRelancesDepenses)
+            await RelancerDepensesAsync(db, push, tenantId, jour, devise, Ayant, ct);
+
         // ── Devis acceptés (une notification par devis) ──
         if (modules.HasFlag(ModuleFinama.GestionCommerciale))
         {
@@ -197,6 +203,60 @@ public class AlertesPushService : BackgroundService
                 await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, destinataires,
                     new MessagePush($"Devis {d.Numero} accepté 🎉", $"Montant : {d.TotalTTC:N0} {devise}. Vous pouvez créer la facture.", $"/ventes/devis/{d.Id}", cle), ct);
             }
+        }
+    }
+
+    /// <summary>
+    /// Une fois par jour : demandes en attente de décision depuis plus de 24 h (direction), paiements attendus pour
+    /// demain au plus tard (personnes qui paient), et dépenses payées depuis plus de 3 jours sans facture ni reçu.
+    /// </summary>
+    private static async Task RelancerDepensesAsync(AppDbContext db, IPushService push, Guid tenantId, string jour, string devise,
+        Func<string[], List<Guid>> ayant, CancellationToken ct)
+    {
+        var maintenant = DateTime.UtcNow;
+        var depenses = db.Depenses.IgnoreQueryFilters().AsNoTracking().Where(d => d.TenantId == tenantId && !d.IsDeleted);
+
+        var validateurs = ayant([Perm.DepensesValider]);
+        var cle = $"depenses-a-valider:{jour}";
+        if (validateurs.Count > 0 && !await DejaEnvoyeAsync(db, tenantId, cle, ct))
+        {
+            var limite = maintenant.AddHours(-24);
+            var attente = await depenses.Where(d => d.Statut == StatutDepense.AValider && d.DateDemande <= limite)
+                .Select(d => d.MontantEstime).ToListAsync(ct);
+            if (attente.Count > 0)
+                await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, validateurs,
+                    new MessagePush($"{attente.Count} dépense(s) attendent votre décision",
+                        $"Montant : {attente.Sum():N0} {devise}. Demandes de plus de 24 h.", "/depenses", "depenses-a-valider"), ct);
+        }
+
+        var payeurs = ayant([Perm.DepensesPayer]);
+        cle = $"depenses-a-payer:{jour}";
+        if (payeurs.Count > 0 && !await DejaEnvoyeAsync(db, tenantId, cle, ct))
+        {
+            var demain = maintenant.Date.AddDays(1);
+            var echeances = await depenses
+                .Where(d => (d.Statut == StatutDepense.APayer || d.Statut == StatutDepense.PartiellementPayee)
+                            && d.DateBesoin != null && d.DateBesoin <= demain)
+                .Select(d => (d.MontantAutorise ?? d.MontantEstime) - d.MontantPaye).ToListAsync(ct);
+            if (echeances.Count > 0)
+                await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, payeurs,
+                    new MessagePush($"{echeances.Count} dépense(s) validée(s) à payer",
+                        $"Reste à payer : {echeances.Sum():N0} {devise}, attendu au plus tard demain.", "/depenses", "depenses-a-payer"), ct);
+        }
+
+        cle = $"depenses-justificatifs:{jour}";
+        if (payeurs.Count > 0 && !await DejaEnvoyeAsync(db, tenantId, cle, ct))
+        {
+            var avant = maintenant.AddDays(-3);
+            var sansPiece = await depenses
+                .Where(d => (d.Statut == StatutDepense.Payee || d.Statut == StatutDepense.PartiellementPayee)
+                            && d.Paiements.Any(p => !p.IsDeleted && p.CreatedAt <= avant)
+                            && !d.Pieces.Any(p => !p.IsDeleted && (p.Type == TypePieceDepense.Facture || p.Type == TypePieceDepense.Recu)))
+                .CountAsync(ct);
+            if (sansPiece > 0)
+                await EnvoyerEtMemoriserAsync(db, push, tenantId, cle, payeurs,
+                    new MessagePush("Justificatifs manquants",
+                        $"{sansPiece} dépense(s) payée(s) depuis plus de 3 jours sans facture ni reçu.", "/depenses", "depenses-justificatifs"), ct);
         }
     }
 

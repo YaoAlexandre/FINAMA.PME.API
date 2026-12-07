@@ -41,7 +41,7 @@ public class ProfilsController : ControllerBase
         // Seuls les modules de l'abonnement sont proposés
         var modules = _tenant.TenantId is { } t
             ? await _db.Tenants.AsNoTracking().Where(x => x.Id == t).Select(x => x.Modules).FirstOrDefaultAsync()
-            : ModuleFinama.Tous;
+            : ModuleFinama.Valides;
 
         var groupes = PermissionsFinama.Groupes
             .Where(g => g.ModuleAbonnement is null || modules.HasFlag(g.ModuleAbonnement.Value))
