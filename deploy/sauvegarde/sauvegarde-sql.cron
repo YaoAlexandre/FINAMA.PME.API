@@ -1,0 +1,7 @@
+# Sauvegardes SQL Server, à copier en /etc/cron.d/sauvegarde-sql (heure du serveur : UTC = heure de Lomé).
+# Complète chaque nuit à 2 h, différentielle à 8 h, 12 h, 16 h et 20 h : au pire 4 heures de travail perdues.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+0 2 * * *          root  /opt/sauvegardes/sauvegarde-sql.sh complete >> /var/log/sauvegarde-sql.log 2>&1
+0 8,12,16,20 * * * root  /opt/sauvegardes/sauvegarde-sql.sh diff     >> /var/log/sauvegarde-sql.log 2>&1

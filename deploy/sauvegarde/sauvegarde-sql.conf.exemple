@@ -1,0 +1,25 @@
+# Réglages des sauvegardes SQL Server.
+# À copier en /etc/sauvegarde-sql.conf, propriétaire root, droits 600 (lisible par root seulement).
+# Ne jamais commiter le vrai fichier : il contient un mot de passe.
+
+# Bases à sauvegarder, séparées par des espaces
+BASES="db_finama"
+
+# Compte SQL dédié aux sauvegardes (créé par creer-compte-sauvegarde.sql)
+SQL_UTILISATEUR="sauvegarde"
+SQL_MOT_DE_PASSE="A_REMPLACER"
+
+# Dossier des sauvegardes sur le serveur, et nombre de jours qu'on y garde les copies
+DOSSIER="/var/opt/mssql/backup"
+GARDE_LOCALE_JOURS=7
+
+# Copie hors du serveur : nom du stockage rclone (chiffré) + dossier. Vide = pas de copie distante.
+# Exemple : RCLONE_DISTANT="sauvegardes-chiffrees:"
+RCLONE_DISTANT=""
+GARDE_DISTANTE_QUOTIDIEN=14d
+GARDE_DISTANTE_HEBDO=35d
+GARDE_DISTANTE_MENSUEL=366d
+
+# Alerte en cas d'échec ou d'absence de sauvegarde (https://healthchecks.io, gratuit). Vide = pas d'alerte.
+# Exemple : HEALTHCHECK_URL="https://hc-ping.com/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+HEALTHCHECK_URL=""
