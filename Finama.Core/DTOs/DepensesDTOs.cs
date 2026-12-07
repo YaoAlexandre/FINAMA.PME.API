@@ -55,11 +55,12 @@ public record CaisseOuverteDto(Guid SessionId, string Caisse, string Magasin, st
 
 /// <summary>Budget d'une catégorie pour le mois : engagé = dépenses validées du mois ; en attente = demandes pas encore validées.</summary>
 public record BudgetCategorieDto(string Categorie, decimal? BudgetMensuel, string? CompteCharge, string CompteParDefaut,
-    decimal Engage, decimal Paye, decimal EnAttente, decimal? Reste, int? Pourcentage);
+    decimal Engage, decimal Paye, decimal EnAttente, decimal? Reste, int? Pourcentage, bool Personnalisee = false);
 
 public record BudgetsDepensesDto(int Annee, int Mois, List<BudgetCategorieDto> Categories, bool PeutRegler, bool LiaisonCompta);
 
-public record SaveCategorieDepenseRequest(string Categorie, decimal? BudgetMensuel, string? CompteCharge);
+/// <param name="Supprimer">Retire une catégorie ajoutée par l'entreprise (les demandes qui l'utilisent la gardent).</param>
+public record SaveCategorieDepenseRequest(string Categorie, decimal? BudgetMensuel, string? CompteCharge, bool Supprimer = false);
 
 // ─────────── Dépenses récurrentes ───────────
 

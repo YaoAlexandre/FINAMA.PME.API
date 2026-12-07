@@ -585,7 +585,9 @@ public class DepensesService : IDepensesService
             var budget = c.BudgetMensuel is > 0 ? Math.Round(c.BudgetMensuel.Value, 2) : (decimal?)null;
 
             var e = existantes.FirstOrDefault(x => string.Equals(x.Nom, nom, StringComparison.OrdinalIgnoreCase));
-            if (budget is null && compte is null)
+            // Catégorie ajoutée par l'entreprise : gardée même sans budget ni compte, jusqu'à ce qu'on la retire
+            var parDefaut = CategoriesParDefaut.Contains(nom, StringComparer.OrdinalIgnoreCase);
+            if (c.Supprimer || (budget is null && compte is null && parDefaut))
             {
                 if (e is not null) _db.CategoriesDepense.Remove(e);
                 continue;
@@ -646,7 +648,8 @@ public class DepensesService : IDepensesService
                     payes.Where(x => string.Equals(x.Categorie, nom, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Montant),
                     m.Sum(x => x.EnAttente),
                     budget is { } b ? b - engage : null,
-                    budget is > 0 ? (int)Math.Round(engage * 100 / budget.Value) : null);
+                    budget is > 0 ? (int)Math.Round(engage * 100 / budget.Value) : null,
+                    !CategoriesParDefaut.Contains(nom, StringComparer.OrdinalIgnoreCase));
             })
             .OrderBy(b => b.BudgetMensuel is null)
             .ThenByDescending(b => b.Engage + b.EnAttente)
