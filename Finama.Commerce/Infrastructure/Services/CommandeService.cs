@@ -19,6 +19,7 @@ public interface ICommandeService
     Task<CommandeDto?> ObtenirAsync(Guid id, CancellationToken ct = default);
     Task<CommandeDto> CreerAsync(CreerCommandeRequest request, CancellationToken ct = default);
     Task<CommandeDto> AnnulerAsync(Guid id, string? motif, CancellationToken ct = default);
+    Task<CommandeDto> ChangerDateAsync(Guid id, DateTime? datePrevue, CancellationToken ct = default);
     Task<int> NombreEnAttenteAsync(Guid? magasinId, CancellationToken ct = default);
 }
 
@@ -63,13 +64,7 @@ public class CommandeService : ICommandeService
             throw new BusinessRuleException("Quantité invalide.");
         if (request.FraisLivraison < 0)
             throw new BusinessRuleException("Frais de livraison invalides.");
-        var aujourdhui = DateTime.UtcNow.Date;
-        DateTime? datePrevue = request.DatePrevue?.Date;
-        if (datePrevue < aujourdhui)
-            throw new BusinessRuleException("La date prévue est déjà passée.");
-        if (datePrevue > aujourdhui.AddYears(1))
-            throw new BusinessRuleException("La date prévue est trop lointaine (un an au plus).");
-        if (datePrevue == aujourdhui) datePrevue = null;   // aujourd'hui = tout de suite
+        var datePrevue = NormaliserDatePrevue(request.DatePrevue);
 
         var id = await _db.ExecuterAsync(async () =>
         {
@@ -145,6 +140,35 @@ public class CommandeService : ICommandeService
         commande.MotifAnnulation = string.IsNullOrWhiteSpace(motif) ? null : motif.Trim()[..Math.Min(200, motif.Trim().Length)];
         await _db.SaveChangesAsync(ct);
         return (await ObtenirAsync(id, ct))!;
+    }
+
+    /// <summary>
+    /// Change la date « pour le » d'une commande en attente (null ou aujourd'hui = tout de suite).
+    /// Seule la réservation change : avancée à aujourd'hui, les articles sont réservés dès maintenant.
+    /// </summary>
+    public async Task<CommandeDto> ChangerDateAsync(Guid id, DateTime? datePrevue, CancellationToken ct = default)
+    {
+        var date = NormaliserDatePrevue(datePrevue);
+        var commande = await _db.Commandes.FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Commande introuvable.");
+        if (commande.Statut != StatutCommande.EnAttente)
+            throw new BusinessRuleException(commande.Statut == StatutCommande.Vendue ? "Cette commande est déjà vendue." : "Cette commande est annulée.");
+
+        commande.DatePrevue = date;
+        await _db.SaveChangesAsync(ct);
+        return (await ObtenirAsync(id, ct))!;
+    }
+
+    /// <summary>Date « pour le » : pas dans le passé, un an au plus ; aujourd'hui = tout de suite (null).</summary>
+    private static DateTime? NormaliserDatePrevue(DateTime? date)
+    {
+        var aujourdhui = DateTime.UtcNow.Date;
+        var d = date?.Date;
+        if (d < aujourdhui)
+            throw new BusinessRuleException("La date prévue est déjà passée.");
+        if (d > aujourdhui.AddYears(1))
+            throw new BusinessRuleException("La date prévue est trop lointaine (un an au plus).");
+        return d == aujourdhui ? null : d;
     }
 
     private async Task<List<CommandeDto>> VersDtosAsync(List<Commande> commandes, CancellationToken ct)

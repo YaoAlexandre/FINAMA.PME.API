@@ -53,4 +53,9 @@ public class CommandesController : ControllerBase
     [HttpPost("{id:guid}/annuler")]
     public async Task<IActionResult> Annuler(Guid id, [FromBody] AnnulerCommandeRequest request, CancellationToken ct)
         => Ok(await _commandes.AnnulerAsync(id, request.Motif, ct));
+
+    /// <summary>Change la date « pour le » d'une commande en attente (null = tout de suite).</summary>
+    [HttpPost("{id:guid}/date")]
+    public async Task<IActionResult> ChangerDate(Guid id, [FromBody] ChangerDateCommandeRequest request, CancellationToken ct)
+        => Ok(await _commandes.ChangerDateAsync(id, request.DatePrevue, ct));
 }

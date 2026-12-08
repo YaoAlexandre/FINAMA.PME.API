@@ -10,6 +10,9 @@ public record CreerCommandeRequest(Guid MagasinId, Guid? ClientId, IReadOnlyList
 
 public record AnnulerCommandeRequest(string? Motif);
 
+/// <summary>Nouvelle date « pour le » d'une commande en attente (null = tout de suite).</summary>
+public record ChangerDateCommandeRequest(DateTime? DatePrevue);
+
 public record CommandeLigneDto(Guid ProduitId, string Libelle, decimal Quantite, decimal PrixUnitaireTTC);
 
 public record CommandeDto(Guid Id, string Numero, Guid MagasinId, DateTime DateCommande, StatutCommande Statut,
