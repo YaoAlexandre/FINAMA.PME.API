@@ -1005,6 +1005,9 @@ namespace Finama.Commerce.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<int>("RecuTailleLogoMm")
+                        .HasColumnType("int");
+
                     b.Property<int>("RecuTailleTexte")
                         .HasColumnType("int");
 

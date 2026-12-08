@@ -147,6 +147,7 @@ public class ParametresCommerce : TenantEntity
     // ── Reçu de caisse (personnalisation réservée aux abonnés : contrôle dans l'API) ──
     public int RecuLargeurMm { get; set; } = 80;            // 58 ou 80 mm
     public int RecuTailleTexte { get; set; }               // 0 normal, 1 grand, 2 très grand
+    public int RecuTailleLogoMm { get; set; } = 30;        // hauteur du logo : 20, 30, 40 ou 50 mm (0 = ancien réglage → 30)
     [System.ComponentModel.DataAnnotations.MaxLength(300)]
     public string? RecuEntete { get; set; }                // lignes libres sous l'en-tête (NIF, RCCM, e-mail…)
     [System.ComponentModel.DataAnnotations.MaxLength(300)]

@@ -19,4 +19,4 @@ public record AppliquerProfilRequest(string Code);
 /// <summary>Personnalisation du reçu de caisse (enregistrement réservé aux abonnés payants).</summary>
 public record ParametresRecuDto(
     int LargeurMm, int TailleTexte, string? Entete, string? Pied,
-    bool AfficherQr, bool MentionFacture, bool InfosClient);
+    bool AfficherQr, bool MentionFacture, bool InfosClient, int TailleLogoMm = 30);

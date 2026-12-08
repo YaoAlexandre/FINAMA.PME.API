@@ -195,6 +195,8 @@ public class ParametresCommerceService : IParametresCommerceService
             throw new BusinessRuleException("La largeur du rouleau doit être 58 ou 80 mm.");
         if (dto.TailleTexte is < 0 or > 2)
             throw new BusinessRuleException("Taille de texte inconnue.");
+        if (dto.TailleLogoMm is not (20 or 30 or 40 or 50))
+            throw new BusinessRuleException("Taille du logo inconnue.");
 
         static string? Texte(string? v, string champ)
         {
@@ -208,6 +210,7 @@ public class ParametresCommerceService : IParametresCommerceService
         var p = await ChargerOuCreerAsync(ct);
         p.RecuLargeurMm = dto.LargeurMm;
         p.RecuTailleTexte = dto.TailleTexte;
+        p.RecuTailleLogoMm = dto.TailleLogoMm;
         p.RecuEntete = Texte(dto.Entete, "En-tête");
         p.RecuPied = Texte(dto.Pied, "Message de bas de ticket");
         p.RecuAfficherQr = dto.AfficherQr;
@@ -220,7 +223,8 @@ public class ParametresCommerceService : IParametresCommerceService
 
     private static ParametresRecuDto VersRecu(ParametresCommerce p) => new(
         p.RecuLargeurMm is 58 ? 58 : 80, Math.Clamp(p.RecuTailleTexte, 0, 2), p.RecuEntete, p.RecuPied,
-        p.RecuAfficherQr, p.RecuMentionFacture, p.RecuInfosClient);
+        p.RecuAfficherQr, p.RecuMentionFacture, p.RecuInfosClient,
+        p.RecuTailleLogoMm is 20 or 30 or 40 or 50 ? p.RecuTailleLogoMm : 30);
 
     private async Task<ParametresCommerce> ChargerOuCreerAsync(CancellationToken ct)
     {
