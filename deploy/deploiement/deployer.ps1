@@ -12,8 +12,9 @@ $ErrorActionPreference = "Stop"
 
 $api     = "D:\source\repos\Finama\Finama.API"
 $web     = "D:\source\repos\Finama.Web\Finama.Web"
-$apiOut  = "$api\bin\Release\net9.0\publish"
-$webOut  = "$web\bin\Release\net9.0\browser-wasm\publish"
+# Dossiers de sortie imposés (-o) : ne dépendent plus du profil ni du runtime (linux-x64)
+$apiOut  = Join-Path $env:TEMP "finama-publication\api"
+$webOut  = Join-Path $env:TEMP "finama-publication\web"
 $travail = Join-Path $env:TEMP "finama-deploiement"
 
 function Etape([string]$texte) { Write-Host ""; Write-Host "=== $texte" -ForegroundColor Cyan }
@@ -40,13 +41,13 @@ if ($reponse -ne "o") { Stop-Deploiement "Déploiement annulé." }
 # ── 2. Publication ────────────────────────────────────────────────────────────────────────────────
 Etape "2/5 Publication de l'API (Release, Linux)"
 if (Test-Path $apiOut) { Remove-Item $apiOut -Recurse -Force }
-dotnet publish $api -c Release -p:PublishProfile=FolderProfile
+dotnet publish $api -c Release -p:PublishProfile=FolderProfile -o $apiOut
 if ($LASTEXITCODE -ne 0) { Stop-Deploiement "La publication de l'API a échoué (l'API Release tourne-t-elle encore sur ce PC ?)." }
 if (-not (Test-Path "$apiOut\Finama.API.dll")) { Stop-Deploiement "Finama.API.dll introuvable dans $apiOut" }
 
 Etape "3/5 Publication du web (Release)"
 if (Test-Path $webOut) { Remove-Item $webOut -Recurse -Force }
-dotnet publish $web -c Release -p:PublishProfile=FolderProfile
+dotnet publish $web -c Release -p:PublishProfile=FolderProfile -o $webOut
 if ($LASTEXITCODE -ne 0) { Stop-Deploiement "La publication du web a échoué." }
 if (-not (Test-Path "$webOut\wwwroot\index.html")) { Stop-Deploiement "index.html introuvable dans $webOut\wwwroot" }
 

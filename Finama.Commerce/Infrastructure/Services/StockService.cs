@@ -76,6 +76,18 @@ public class StockService : IStockService
                 .SumAsync(s => (decimal?)s.Quantite, ct) ?? 0m;
 
             var stock = await ObtenirOuCreerStockAsync(magasin.Id, produit.Id, ct);
+
+            // Ventes faites « sans lot » avant l'arrivée de ce lot (stock négatif autorisé) :
+            // le reliquat négatif est absorbé par le nouveau lot, sinon le lot reste gonflé d'autant.
+            var deficitSansLot = 0m;
+            if (numeroLot is not null)
+            {
+                var totalLotsAvant = await _db.Lots
+                    .Where(l => l.MagasinId == magasin.Id && l.ProduitId == produit.Id && l.Statut == StatutLot.Actif)
+                    .SumAsync(l => (decimal?)l.QuantiteRestante, ct) ?? 0m;
+                deficitSansLot = Math.Min(request.Quantite, Math.Max(0m, totalLotsAvant - stock.Quantite));
+            }
+
             stock.Quantite += request.Quantite;
             stock.DateDernierMouvement = DateTime.UtcNow;
 
@@ -93,8 +105,8 @@ public class StockService : IStockService
                             $"Le lot {numeroLot} existe déjà avec une péremption au {lotExistant.DatePeremption:dd/MM/yyyy}. Vérifiez le numéro ou la date.");
 
                     lotExistant.QuantiteInitiale += request.Quantite;
-                    lotExistant.QuantiteRestante += request.Quantite;
-                    lotExistant.Statut = StatutLot.Actif;
+                    lotExistant.QuantiteRestante += request.Quantite - deficitSansLot;
+                    lotExistant.Statut = lotExistant.QuantiteRestante > 0 ? StatutLot.Actif : StatutLot.Epuise;
                     lotId = lotExistant.Id;
                 }
                 else
@@ -108,9 +120,9 @@ public class StockService : IStockService
                         DatePeremption = request.DatePeremption,
                         DateReception = DateOnly.FromDateTime(DateTime.UtcNow),
                         QuantiteInitiale = request.Quantite,
-                        QuantiteRestante = request.Quantite,
+                        QuantiteRestante = request.Quantite - deficitSansLot,
                         CoutUnitaire = request.CoutUnitaire ?? article.PrixAchatMoyen,
-                        Statut = StatutLot.Actif
+                        Statut = request.Quantite - deficitSansLot > 0 ? StatutLot.Actif : StatutLot.Epuise
                     };
                     _db.Lots.Add(lot);
                     lotId = lot.Id;
@@ -136,6 +148,7 @@ public class StockService : IStockService
                 Quantite = request.Quantite,
                 StockApres = stock.Quantite,
                 CoutUnitaire = request.CoutUnitaire,
+                Motif = deficitSansLot > 0 ? $"{deficitSansLot:0.###} déjà vendu(s) avant l'entrée du lot, déduit(s) du lot" : null,
                 DateMouvement = DateTime.UtcNow,
                 UtilisateurId = _currentUser.UserId
             });
@@ -176,16 +189,21 @@ public class StockService : IStockService
             }
             else if (produit.SuiviLots)
             {
-                if (request.Delta > 0)
-                    throw new BusinessRuleException("Article suivi par lots : pour ajouter du stock, faites une entrée de stock avec numéro de lot et date de péremption.");
-
-                // Retrait sans lot autorisé uniquement sur le reliquat historique non rattaché à un lot
+                // Ligne « Sans lot » d'un article à lots : seul le reliquat non rattaché à un lot peut bouger.
                 var totalLots = await _db.Lots
                     .Where(l => l.MagasinId == magasin.Id && l.ProduitId == produit.Id && l.Statut == StatutLot.Actif)
                     .SumAsync(l => (decimal?)l.QuantiteRestante, ct) ?? 0m;
                 var reliquat = stock.Quantite - totalLots;
 
-                if (-request.Delta > reliquat)
+                if (request.Delta > 0)
+                {
+                    // Ajout autorisé seulement pour ramener à 0 un reliquat négatif (ventes faites avant l'entrée du lot)
+                    if (reliquat >= 0)
+                        throw new BusinessRuleException("Article suivi par lots : pour ajouter du stock, faites une entrée de stock avec numéro de lot et date de péremption.");
+                    if (request.Delta > -reliquat)
+                        throw new BusinessRuleException($"Sur la ligne « Sans lot », vous pouvez ajouter au plus {-reliquat:0.###} pour la ramener à 0.");
+                }
+                else if (-request.Delta > reliquat)
                     throw new BusinessRuleException("Article suivi par lots : choisissez le lot concerné par le retrait.");
             }
 
