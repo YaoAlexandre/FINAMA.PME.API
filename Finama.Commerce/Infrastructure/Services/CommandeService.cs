@@ -105,6 +105,8 @@ public class CommandeService : ICommandeService
             {
                 if (!produits.TryGetValue(l.ProduitId, out var produit) || !produit.EstActif)
                     throw new NotFoundException("Article introuvable ou inactif.");
+                if (produit.HorsCaisse)
+                    throw new BusinessRuleException($"« {produit.Libelle} » est marqué « Non vendu en caisse » (matière première, emballage…).");
                 if (!produit.EstVenduAuPoids && produit.Unite == UniteMesure.Piece && l.Quantite != decimal.Truncate(l.Quantite))
                     throw new BusinessRuleException($"« {produit.Libelle} » ne se vend qu'à l'unité.");
 

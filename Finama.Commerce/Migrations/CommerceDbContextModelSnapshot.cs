@@ -177,6 +177,10 @@ namespace Finama.Commerce.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<string>("Telephone2")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<Guid?>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1069,6 +1073,9 @@ namespace Finama.Commerce.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("EstActif")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("HorsCaisse")
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsDeleted")

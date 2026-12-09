@@ -42,6 +42,8 @@ public class Produit : TenantEntity
     public decimal SeuilReappro { get; set; }            // 0 = pas d'alerte
     public decimal QuantiteReappro { get; set; }         // quantité suggérée à commander
     public bool EstActif { get; set; } = true;
+    /// <summary>Matière première, emballage… : suivi en stock mais absent de la caisse et refusé à la vente.</summary>
+    public bool HorsCaisse { get; set; }
     public string? AttributsJson { get; set; }           // attributs libres par secteur : Taille, Couleur, Editeur...
 
     public bool EstVenduAuPoids => Type == TypeProduit.Vrac;

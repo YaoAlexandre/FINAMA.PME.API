@@ -64,6 +64,7 @@ public class ProduitsController : ControllerBase
                 p.SeuilReappro,
                 p.SuiviLots,
                 p.EstActif,
+                p.HorsCaisse,
                 GereStock = p.Type != TypeProduit.Service,
                 CodeBarres = p.CodesBarres
                     .OrderByDescending(cb => cb.EstPrincipal)
@@ -95,6 +96,7 @@ public class ProduitsController : ControllerBase
             x.SeuilReappro,
             x.SuiviLots,
             x.EstActif,
+            x.HorsCaisse,
             x.GereStock,
             x.CodeBarres,
             x.Isbn,
@@ -140,6 +142,7 @@ public class ProduitsController : ControllerBase
             PrixAchatMoyen = dto.PrixAchat,
             SeuilReappro = type == TypeProduit.Service ? 0 : dto.SeuilReappro,
             SuiviLots = type != TypeProduit.Service && dto.SuiviLots,
+            HorsCaisse = dto.HorsCaisse,
             AttributsJson = ConstruireAttributs(dto.Attributs),
             EstActif = true
         };
@@ -197,6 +200,7 @@ public class ProduitsController : ControllerBase
         produit.DernierPrixAchat = dto.PrixAchat;
         produit.SeuilReappro = type == TypeProduit.Service ? 0 : dto.SeuilReappro;
         produit.SuiviLots = type != TypeProduit.Service && dto.SuiviLots;
+        produit.HorsCaisse = dto.HorsCaisse;
         produit.AttributsJson = ConstruireAttributs(dto.Attributs);
 
         var code = string.IsNullOrWhiteSpace(dto.CodeBarres) ? null : dto.CodeBarres.Trim();
@@ -246,7 +250,7 @@ public class ProduitsController : ControllerBase
     private async Task<string?> ValiderAsync(ApiProduitCreateDto d, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(d.Libelle)) return "La désignation est obligatoire.";
-        if (d.PrixVenteTTC <= 0) return "Le prix de vente doit être supérieur à 0.";
+        if (d.PrixVenteTTC < 0 || (d.PrixVenteTTC == 0 && !d.HorsCaisse)) return "Le prix de vente doit être supérieur à 0.";
         if (d.PrixAchat < 0 || d.SeuilReappro < 0) return "Prix d'achat et seuil ne peuvent pas être négatifs.";
         if (d.TauxTva.HasValue && (d.TauxTva.Value < 0 || d.TauxTva.Value > 100)) return "Taux de TVA invalide.";
         if (!Enum.IsDefined(typeof(TypeProduit), d.Type)) return "Type d'article invalide.";
@@ -327,6 +331,7 @@ public class ApiProduitCreateDto
     public decimal? TauxTva { get; set; }               // null = TVA par défaut de l'entreprise
     public decimal SeuilReappro { get; set; }
     public bool SuiviLots { get; set; }
+    public bool HorsCaisse { get; set; }                // matière première / emballage : pas vendu en caisse
     public string? CodeBarres { get; set; }
     public string? Isbn { get; set; }
     public string? Auteur { get; set; }

@@ -29,7 +29,7 @@ public record LigneSaisieImport(int Ligne, Dictionary<string, string?> Valeurs);
 public record ImportLignesRequest(string? NomFichier, List<LigneSaisieImport> Lignes, int NbExclues = 0);
 
 /// <summary>Ligne client (textes bruts, validés par le service).</summary>
-public record LigneClientImport(int Ligne, string? Nom, string? Telephone, string? Canal, string? Adresse, string? Commentaire, string? Email);
+public record LigneClientImport(int Ligne, string? Nom, string? Telephone, string? Canal, string? Adresse, string? Commentaire, string? Email, string? Telephone2 = null);
 
 public record ImportHistoriqueDto(DateTime DateImport, string? Par, string? NomFichier,
     int NbLignes, int NbEnregistrees, int NbIgnorees, int NbErreurs, string? Details);

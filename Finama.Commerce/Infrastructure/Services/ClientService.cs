@@ -43,7 +43,8 @@ public class ClientService : IClientService
             var rTel = r.Replace(" ", "");   // « 90 00 » trouve « +22890000001 » comme « 90 00 00 01 »
             q = q.Where(c => c.Nom.ToLower().Contains(r)
                              || c.Code.ToLower().Contains(r)
-                             || (rTel.Length >= 3 && c.Telephone != null && c.Telephone.Replace(" ", "").Contains(rTel)));
+                             || (rTel.Length >= 3 && c.Telephone != null && c.Telephone.Replace(" ", "").Contains(rTel))
+                             || (rTel.Length >= 3 && c.Telephone2 != null && c.Telephone2.Replace(" ", "").Contains(rTel)));
         }
 
         var liste = await q.OrderBy(c => c.Nom).Take(50).ToListAsync(ct);
@@ -182,6 +183,7 @@ public class ClientService : IClientService
             Nom = v.Nom,
             Type = request.Type,
             Telephone = tel,
+            Telephone2 = v.Telephone2,
             Email = v.Email,
             Adresse = v.Adresse,
             Canal = v.Canal,
@@ -219,6 +221,7 @@ public class ClientService : IClientService
         client.Nom = v.Nom;
         client.Type = request.Type;
         client.Telephone = tel;
+        client.Telephone2 = v.Telephone2;
         client.Email = v.Email;
         client.Adresse = v.Adresse;
         client.Canal = v.Canal;
@@ -245,8 +248,12 @@ public class ClientService : IClientService
     public async Task<ResultatImportDto> ImporterAsync(IReadOnlyList<LigneClientImport> lignes, List<string> colonnes, bool confirmer, CancellationToken ct = default)
     {
         // Déjà dans Finama : même téléphone, ou même nom pour un client sans téléphone
-        var existants = await _db.Clients.Select(c => new { c.Telephone, c.Nom }).ToListAsync(ct);
+        var existants = await _db.Clients.Select(c => new { c.Id, c.Telephone, c.Telephone2, c.Nom }).ToListAsync(ct);
         var telephones = existants.Where(c => c.Telephone != null).Select(c => c.Telephone!).ToHashSet();
+        // Client déjà importé sans 2e numéro : un nouvel import peut le compléter
+        var sansTel2 = existants.Where(c => c.Telephone != null && c.Telephone2 == null)
+                                .GroupBy(c => c.Telephone!).ToDictionary(g => g.Key, g => g.First().Id);
+        var aCompleter = new Dictionary<Guid, string>();
         var noms = existants.Select(c => c.Nom.Trim().ToLowerInvariant()).ToHashSet();
         var telsFichier = new HashSet<string>();
         var nomsFichier = new HashSet<string>();
@@ -256,12 +263,14 @@ public class ClientService : IClientService
 
         foreach (var l in lignes)
         {
-            var details = string.Join(" · ", new[] { l.Telephone, l.Canal, l.Adresse }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+            // Deux numéros dans la même case (« 90 00 00 00 / 91 00 00 00 ») : le second devient le Téléphone 2
+            var (tel1, tel2) = SeparerTelephones(l.Telephone, l.Telephone2);
+            var details = string.Join(" · ", new[] { tel1, tel2, l.Canal, l.Adresse }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
             ClientValide v;
             try
             {
-                v = Valider(new SaveClientRequest(l.Nom ?? "", TypeClient.Particulier, l.Telephone, l.Email, l.Adresse, null, 0,
-                    Canal: l.Canal, Commentaire: l.Commentaire));
+                v = Valider(new SaveClientRequest(l.Nom ?? "", TypeClient.Particulier, tel1, l.Email, l.Adresse, null, 0,
+                    Canal: l.Canal, Commentaire: l.Commentaire, Telephone2: tel2));
             }
             catch (BusinessRuleException ex)
             {
@@ -273,7 +282,13 @@ public class ClientService : IClientService
             string? doublon = null;
             if (v.Telephone != null)
             {
-                if (telephones.Contains(v.Telephone)) doublon = "Déjà dans vos clients (même téléphone) : ignoré.";
+                if (telephones.Contains(v.Telephone))
+                {
+                    if (v.Telephone2 != null && sansTel2.TryGetValue(v.Telephone, out var idExistant) && aCompleter.TryAdd(idExistant, v.Telephone2))
+                        doublon = confirmer ? "Déjà dans vos clients : 2e numéro ajouté." : "Déjà dans vos clients : le 2e numéro sera ajouté.";
+                    else
+                        doublon = "Déjà dans vos clients (même téléphone) : ignoré.";
+                }
                 else if (!telsFichier.Add(v.Telephone)) doublon = "Ce téléphone apparaît plus haut dans le fichier : ignoré.";
             }
             else
@@ -295,6 +310,14 @@ public class ClientService : IClientService
         var nbErreurs = resultat.Count(r => r.Statut == "erreur");
         var nbExistants = resultat.Count(r => r.Statut is "doublon" or "ignore");
 
+        if (confirmer && aCompleter.Count > 0)
+        {
+            var ids = aCompleter.Keys.ToList();
+            foreach (var c in await _db.Clients.Where(c => ids.Contains(c.Id)).ToListAsync(ct))
+                c.Telephone2 ??= aCompleter[c.Id];
+            if (aCreer.Count == 0) await _db.SaveChangesAsync(ct);
+        }
+
         if (confirmer && aCreer.Count > 0)
         {
             var codes = (await _db.Clients.Select(c => c.Code).ToListAsync(ct)).ToHashSet();
@@ -312,6 +335,7 @@ public class ClientService : IClientService
                     Nom = v.Nom,
                     Type = TypeClient.Particulier,
                     Telephone = v.Telephone,
+                    Telephone2 = v.Telephone2,
                     Email = v.Email,
                     Adresse = v.Adresse,
                     Canal = v.Canal,
@@ -327,7 +351,17 @@ public class ClientService : IClientService
             colonnes, resultat);
     }
 
-    private sealed record ClientValide(string Nom, string? Telephone, string? Email, string? Adresse, string? Nif, decimal Plafond, decimal PlafondLivreur, string? Canal, string? Commentaire);
+    private sealed record ClientValide(string Nom, string? Telephone, string? Email, string? Adresse, string? Nif, decimal Plafond, decimal PlafondLivreur, string? Canal, string? Commentaire, string? Telephone2);
+
+    /// <summary>Case « Téléphone » avec deux numéros séparés par / ; , | ou « et » : le second va en Téléphone 2 (si la colonne est vide).</summary>
+    private static (string? Tel1, string? Tel2) SeparerTelephones(string? telephone, string? telephone2)
+    {
+        if (string.IsNullOrWhiteSpace(telephone) || !string.IsNullOrWhiteSpace(telephone2))
+            return (telephone, telephone2);
+        var morceaux = System.Text.RegularExpressions.Regex.Split(telephone, @"\s*(?:[/;,|]|\bet\b|\bou\b)\s*")
+                                                         .Where(m => !string.IsNullOrWhiteSpace(m)).ToArray();
+        return morceaux.Length == 2 ? (morceaux[0], morceaux[1]) : (telephone, telephone2);
+    }
 
     /// <summary>Contrôle et normalise toutes les zones (téléphone E.164, e-mail, longueurs, plafond).</summary>
     private static ClientValide Valider(SaveClientRequest r)
@@ -343,7 +377,8 @@ public class ClientService : IClientService
                 ValidationContact.MontantPositif(r.PlafondCredit, "Plafond de crédit"),
                 ValidationContact.MontantPositif(r.PlafondLivreur, "Plafond des livraisons"),
                 ValidationContact.Texte(r.Canal, 30, "Canal"),
-                ValidationContact.Texte(r.Commentaire, 500, "Commentaire"));
+                ValidationContact.Texte(r.Commentaire, 500, "Commentaire"),
+                DeuxiemeNumero(r.Telephone, r.Telephone2));
         }
         catch (ArgumentException ex)
         {
@@ -351,9 +386,16 @@ public class ClientService : IClientService
         }
     }
 
+    /// <summary>Téléphone 2 validé comme le premier ; identique au premier = inutile, on ne le garde pas.</summary>
+    private static string? DeuxiemeNumero(string? telephone, string? telephone2)
+    {
+        var t2 = ValidationContact.Telephone(telephone2, "Téléphone 2");
+        return t2 != null && t2 == ValidationContact.Telephone(telephone) ? null : t2;
+    }
+
     private static string? Nettoyer(string? valeur) => string.IsNullOrWhiteSpace(valeur) ? null : valeur.Trim();
 
     private static ClientDto Vers(Client c) => new(
         c.Id, c.Code, c.Nom, c.Type, c.Telephone, c.Email, c.Adresse, c.Nif,
-        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur, c.SoldeLivreur, c.PlafondLivreur, c.Canal, c.Commentaire);
+        c.PlafondCredit, c.SoldeCredit, c.PointsFidelite, c.EstActif, c.EstLivreur, c.SoldeLivreur, c.PlafondLivreur, c.Canal, c.Commentaire, c.Telephone2);
 }

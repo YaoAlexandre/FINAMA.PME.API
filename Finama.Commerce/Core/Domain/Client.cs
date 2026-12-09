@@ -13,6 +13,8 @@ namespace Finama.Commerce.Core.Domain
         public string Nom { get; set; } = "";
         public TypeClient Type { get; set; } = TypeClient.Particulier;
         public string? Telephone { get; set; }
+        /// <summary>Deuxième numéro (facultatif) : affiché sur la fiche et pris en compte par la recherche.</summary>
+        public string? Telephone2 { get; set; }
         public string? Email { get; set; }
         public string? Adresse { get; set; }
         /// <summary>Canal de contact préféré (WhatsApp, appel, SMS, Facebook…).</summary>
@@ -90,6 +92,7 @@ namespace Finama.Commerce.Infrastructure.Configurations
             builder.Property(c => c.Code).IsRequired().HasMaxLength(30);
             builder.Property(c => c.Nom).IsRequired().HasMaxLength(200);
             builder.Property(c => c.Telephone).HasMaxLength(30);
+            builder.Property(c => c.Telephone2).HasMaxLength(30);
             builder.Property(c => c.Email).HasMaxLength(150);
             builder.Property(c => c.Adresse).HasMaxLength(300);
             builder.Property(c => c.Canal).HasMaxLength(30);

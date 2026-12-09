@@ -590,18 +590,18 @@ public class ExportsController : ControllerBase
         using var xl = await EditionAsync(format);
         var f = xl.AjouterFeuille("Clients", "Fichier clients", $"{clients.Count} client(s)",
         [
-            new("Code", 12), new("Nom", 30), new("Type", 12), new("Téléphone", 15), new("E-mail", 26), new("NIF", 16),
+            new("Code", 12), new("Nom", 30), new("Type", 12), new("Téléphone", 15), new("Téléphone 2", 15), new("E-mail", 26), new("NIF", 16),
             new("Plafond crédit", 14, FormatColonne.Montant), new("Crédit dû", 14, FormatColonne.Montant), new("Dû livraisons", 14, FormatColonne.Montant),
             new("Points", 9, FormatColonne.Entier), new("Dernier achat", 12, FormatColonne.Date), new("Actif", 7),
             new("Canal", 12), new("Adresse", 28), new("Commentaire", 34),
         ]);
 
         foreach (var c in clients)
-            f.AjouterLigne(c.Code, c.Nom, c.Type.ToString(), c.Telephone, c.Email, c.Nif,
+            f.AjouterLigne(c.Code, c.Nom, c.Type.ToString(), c.Telephone, c.Telephone2, c.Email, c.Nif,
                            c.PlafondCredit, c.SoldeCredit, c.SoldeLivreur, c.PointsFidelite, c.DateDerniereVente, c.EstActif,
                            c.Canal, c.Adresse, c.Commentaire);
 
-        f.AjouterTotalFormule("TOTAL", 8, 9);
+        f.AjouterTotalFormule("TOTAL", 9, 10);
         f.Terminer();
 
         return Fichier(xl, $"Clients_{DateTime.Today:yyyy-MM-dd}");

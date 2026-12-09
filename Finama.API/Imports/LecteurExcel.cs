@@ -70,6 +70,13 @@ public sealed class LecteurExcel
                     var n = Normaliser(brut);
                     if (n.Length == 0) continue;
                     var champ = synonymes.FirstOrDefault(s => !colonnes.ContainsKey(s.Key) && s.Value.Contains(n)).Key;
+                    // Même intitulé une 2e fois (deux colonnes « Téléphone ») : va dans le champ « …2 » s'il existe
+                    if (champ is null)
+                    {
+                        var dejaPris = synonymes.FirstOrDefault(s => colonnes.ContainsKey(s.Key) && s.Value.Contains(n)).Key;
+                        if (dejaPris is not null && synonymes.ContainsKey(dejaPris + "2") && !colonnes.ContainsKey(dejaPris + "2"))
+                            champ = dejaPris + "2";
+                    }
                     if (champ is null) continue;
                     colonnes[champ] = col;
                     entetes[champ] = brut;

@@ -266,6 +266,9 @@ public class PosService : IPosService
                     throw new BusinessRuleException("Quantité invalide.");
                 if (!produits.TryGetValue(l.ProduitId, out var produit) || !produit.EstActif)
                     throw new NotFoundException($"Produit {l.ProduitId} introuvable ou inactif.");
+                // Matière première / emballage : jamais vendu en caisse (une vente hors connexion déjà faite est gardée)
+                if (produit.HorsCaisse && !horsLigne)
+                    throw new BusinessRuleException($"« {produit.Libelle} » est marqué « Non vendu en caisse » (matière première, emballage…).");
                 // Quantité décimale autorisée au poids/à la mesure et pour toute unité autre que la pièce (heures, mètres...).
                 if (!produit.EstVenduAuPoids && produit.Unite == UniteMesure.Piece && l.Quantite != decimal.Truncate(l.Quantite))
                     throw new BusinessRuleException($"« {produit.Libelle} » ne se vend qu'à l'unité.");
