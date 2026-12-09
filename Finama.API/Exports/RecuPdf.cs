@@ -63,15 +63,16 @@ public static class RecuPdf
                     foreach (var detail in d.ClientDetails ?? [])
                         c.Item().Text(detail).FontSize(7);
                 }
+                // Frais de livraison ajoutés au total seulement quand un livreur emporte la vente
+                var fraisAvecLivreur = !string.IsNullOrWhiteSpace(d.Livreur) ? d.FraisLivraison : 0m;
                 if (!string.IsNullOrWhiteSpace(d.Livreur) || !string.IsNullOrWhiteSpace(d.LieuLivraison) || d.FraisLivraison > 0)
                 {
                     // Bloc LIVRAISON : le livreur qui apporte la commande, distinct du client
                     c.Item().PaddingTop(3).Text("LIVRAISON").Bold().FontSize(7.5f);
                     if (!string.IsNullOrWhiteSpace(d.Livreur)) c.Item().Text($"Livreur : {d.Livreur}").FontSize(7);
                     if (!string.IsNullOrWhiteSpace(d.LieuLivraison)) c.Item().Text($"Adresse : {d.LieuLivraison}").FontSize(7);
-                    if (d.FraisLivraison > 0) c.Item().Text($"Frais de livraison : {M(d.FraisLivraison, d.Devise)}").FontSize(7);
                     var aEncaisser = d.Paiements.Where(p => p.Mode == "Payé au livreur").Sum(p => p.Montant);
-                    if (aEncaisser > 0) c.Item().Text($"À encaisser par le livreur : {M(aEncaisser, d.Devise)}").FontSize(7).SemiBold();
+                    if (aEncaisser > 0) c.Item().Text($"À encaisser par le livreur : {M(aEncaisser + fraisAvecLivreur, d.Devise)}").FontSize(7).SemiBold();
                 }
                 if (!string.IsNullOrWhiteSpace(d.Note)) c.Item().Text($"Note : {d.Note}").FontSize(7).Italic();
                 if (d.EstAnnule) c.Item().AlignCenter().Text("*** TICKET ANNULÉ ***").Bold().FontColor(Colors.Red.Darken2);
@@ -102,10 +103,22 @@ public static class RecuPdf
                 Total("Total HT", M(d.TotalHT, d.Devise));
                 Total("TVA", M(d.TotalTVA, d.Devise));
                 Total("TOTAL TTC", M(d.TotalTTC, d.Devise), gras: true);
+                if (fraisAvecLivreur > 0)
+                {
+                    // Frais encaissés par le livreur : ajoutés au total pour que le client voie ce qu'il paie vraiment
+                    Total("Frais de livraison", M(fraisAvecLivreur, d.Devise));
+                    Total("TOTAL À PAYER", M(d.TotalTTC + fraisAvecLivreur, d.Devise), gras: true);
+                }
 
                 c.Item().PaddingTop(3).Text("Règlement").SemiBold();
+                var fraisAAjouter = fraisAvecLivreur;
                 foreach (var p in d.Paiements)
-                    Total($"{p.Mode}{(string.IsNullOrWhiteSpace(p.Reference) ? "" : $" ({p.Reference})")}", M(p.Montant, d.Devise));
+                {
+                    // Le client paie au livreur les articles + ses frais : les frais s'ajoutent à la première ligne « Payé au livreur »
+                    var montant = p.Montant;
+                    if (p.Mode == "Payé au livreur" && fraisAAjouter > 0) { montant += fraisAAjouter; fraisAAjouter = 0; }
+                    Total($"{p.Mode}{(string.IsNullOrWhiteSpace(p.Reference) ? "" : $" ({p.Reference})")}", M(montant, d.Devise));
+                }
                 if (d.Rendu > 0) Total("Rendu monnaie", M(d.Rendu, d.Devise));
 
                 var pied = Lignes(d.Pied).ToList();
