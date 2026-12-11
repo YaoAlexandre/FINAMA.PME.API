@@ -51,6 +51,50 @@ public static partial class ValidationContact
         return normalise;
     }
 
+    // Indicatif et longueur du numéro national, par pays (code ISO de l'entreprise)
+    private static readonly Dictionary<string, (string Indicatif, int Longueur)> NumerosPays = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CI"] = ("225", 10), ["TG"] = ("228", 8), ["BJ"] = ("229", 10), ["SN"] = ("221", 9), ["BF"] = ("226", 8),
+        ["ML"] = ("223", 8), ["NE"] = ("227", 8), ["CM"] = ("237", 9), ["GN"] = ("224", 9), ["GA"] = ("241", 9),
+        ["CG"] = ("242", 9), ["CD"] = ("243", 9), ["TD"] = ("235", 8), ["CF"] = ("236", 8), ["GH"] = ("233", 9),
+        ["NG"] = ("234", 10), ["MA"] = ("212", 9)
+    };
+
+    /// <summary>
+    /// Forme de comparaison d'un numéro (le numéro enregistré reste celui saisi) : « 0747393879 » et « +2250747393879 »
+    /// donnent la même valeur pour une entreprise en Côte d'Ivoire. Sert à repérer les doublons.
+    /// Accepte aussi « 00225… », « 225… » (indicatif sans +) et, en Côte d'Ivoire, le 0 initial perdu par Excel.
+    /// Un numéro qui ne correspond pas au pays est laissé tel quel.
+    /// </summary>
+    public static string? AvecIndicatif(string? telephone, string? paysIso)
+    {
+        if (string.IsNullOrEmpty(telephone) || telephone.StartsWith('+')) return telephone;
+        if (telephone.StartsWith("00")) return "+" + telephone[2..];
+        if (paysIso is null || !NumerosPays.TryGetValue(paysIso, out var p)) return telephone;
+
+        if (telephone.Length == p.Longueur + p.Indicatif.Length && telephone.StartsWith(p.Indicatif)) return "+" + telephone;
+        if (telephone.Length == p.Longueur) return "+" + p.Indicatif + telephone;
+        if (paysIso.Equals("CI", StringComparison.OrdinalIgnoreCase) && telephone.Length == p.Longueur - 1)
+            return "+" + p.Indicatif + "0" + telephone;   // Excel a supprimé le 0 du début
+        return telephone;
+    }
+
+    /// <summary>Formes possibles d'un même numéro en base (anciennes saisies sans indicatif) : pour repérer les doublons.</summary>
+    public static IReadOnlyList<string> FormesTelephone(string telephone, string? paysIso)
+    {
+        var formes = new List<string> { telephone };
+        telephone = AvecIndicatif(telephone, paysIso)!;
+        if (!formes.Contains(telephone)) formes.Add(telephone);
+        if (paysIso is not null && NumerosPays.TryGetValue(paysIso, out var p) && telephone.StartsWith("+" + p.Indicatif))
+        {
+            var national = telephone[(p.Indicatif.Length + 1)..];
+            formes.Add(national);
+            formes.Add(p.Indicatif + national);
+            formes.Add("00" + p.Indicatif + national);
+        }
+        return formes;
+    }
+
     /// <summary>E-mail : forme nom@domaine.ext, en minuscules, ou null si vide.</summary>
     public static string? Email(string? saisie, string champ = "E-mail")
     {

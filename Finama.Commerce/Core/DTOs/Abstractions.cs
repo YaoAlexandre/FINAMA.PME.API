@@ -44,6 +44,8 @@ public interface ICommerceDbContext
     DbSet<ReglementCredit> ReglementsCredit { get; }
     DbSet<Commande> Commandes { get; }
     DbSet<CommandeLigne> CommandeLignes { get; }
+    DbSet<NormalisationEmecef> NormalisationsEmecef { get; }
+    DbSet<TransfertStructure> TransfertsStructures { get; }
 }
 
 /// <summary>Journal d'audit sécurité. Module 6 : implémentation append-only sur une connexion distincte (survit aux rollbacks).</summary>

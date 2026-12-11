@@ -22,6 +22,13 @@ public class Utilisateur : TenantEntity
     public DateTime? OtpExpireAt { get; set; }
     public bool IsOtpValidated { get; set; }
     public bool DoitChangerMotDePasse { get; set; } = true;
+
+    /// <summary>
+    /// Plusieurs structures : les comptes d'une même personne dans ses différentes entreprises partagent ce numéro
+    /// (même e-mail, même mot de passe, passage de l'une à l'autre sans se reconnecter).
+    /// Null = compte seul : son numéro est alors son propre Id.
+    /// </summary>
+    public Guid? CompteId { get; set; }
 }
 
 public class AppareilConfiance : BaseEntity

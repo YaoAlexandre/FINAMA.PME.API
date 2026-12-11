@@ -22,6 +22,11 @@ public interface IAuthService
     Task<AuthResult> DefinirNouveauMotDePasseAsync(Guid utilisateurId, ChangerMotDePasseRequest request);
     Task DemanderReinitialisationAsync(MotDePasseOublieRequest request);
     Task ReinitialiserMotDePasseAsync(ReinitialiserMotDePasseRequest request);
+    Task<List<StructureDto>> StructuresAsync(Guid utilisateurId);
+    Task<AuthResponse> ChangerStructureAsync(Guid utilisateurId, Guid tenantId);
+    Task<AuthResponse> CreerStructureAsync(Guid utilisateurId, CreerStructureRequest request);
+    Task<List<PersonneStructuresDto>> PersonnesAutresStructuresAsync(Guid utilisateurId);
+    Task DonnerAccesStructureAsync(Guid utilisateurId, DonnerAccesStructureRequest request, Guid? tenantCible = null);
 }
 
 public class AuthService : IAuthService
@@ -60,10 +65,7 @@ public class AuthService : IAuthService
 
         var emailNormalise = request.Email.Trim().ToLowerInvariant();
 
-        var utilisateur = await _db.Utilisateurs
-            .IgnoreQueryFilters()
-            .Include(u => u.Tenant!).ThenInclude(t => t.Pays)
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif);
+        var utilisateur = await CompteParEmailAsync(emailNormalise);
 
         // Même message et vérification BCrypt factice : pas d'énumération des comptes par le temps de réponse.
         if (utilisateur is null)
@@ -85,8 +87,10 @@ public class AuthService : IAuthService
         var deviceId = LireDeviceId();
         if (deviceId is not null)
         {
+            // Appareil validé pour n'importe laquelle de ses structures : c'est la même personne
+            var ids = (await ComptesLiesAsync(utilisateur)).Select(c => c.Id).ToList();
             var appareilValide = await _db.AppareilsConfiance.AnyAsync(a =>
-                a.UtilisateurId == utilisateur.Id &&
+                ids.Contains(a.UtilisateurId) &&
                 a.DeviceId == deviceId &&
                 a.DateDerniereValidation > DateTime.UtcNow.AddDays(-AppareilConfianceJours));
 
@@ -146,10 +150,7 @@ public class AuthService : IAuthService
     {
         var emailNormalise = request.Email.Trim().ToLowerInvariant();
 
-        var utilisateur = await _db.Utilisateurs
-            .IgnoreQueryFilters()
-            .Include(u => u.Tenant!).ThenInclude(t => t.Pays)
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif)
+        var utilisateur = await CompteParEmailAsync(emailNormalise)
             ?? throw new UnauthorizedAccessException("Code incorrect ou expiré.");
 
         VerifierStatutTenant(utilisateur);
@@ -357,8 +358,13 @@ public class AuthService : IAuthService
         try { ValiderRobustesseMotDePasse(request.NouveauMotDePasse); }
         catch (ArgumentException ex) { return AuthResult.Failure(ex.Message); }
 
-        utilisateur.MotDePasseHash = BCrypt.Net.BCrypt.HashPassword(request.NouveauMotDePasse);
-        utilisateur.DoitChangerMotDePasse = false;
+        // Même mot de passe dans toutes ses structures
+        var hash = BCrypt.Net.BCrypt.HashPassword(request.NouveauMotDePasse);
+        foreach (var compte in await ComptesLiesAsync(utilisateur))
+        {
+            compte.MotDePasseHash = hash;
+            compte.DoitChangerMotDePasse = false;
+        }
         await _db.SaveChangesAsync();
 
         var resultat = AuthResult.Success("Mot de passe mis à jour avec succès.");
@@ -377,8 +383,7 @@ public class AuthService : IAuthService
         if (string.IsNullOrWhiteSpace(request.Email)) return;
         var emailNormalise = request.Email.Trim().ToLowerInvariant();
 
-        var utilisateur = await _db.Utilisateurs.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif);
+        var utilisateur = await CompteParEmailAsync(emailNormalise);
 
         // Réponse identique que le compte existe ou non : pas d'énumération des adresses.
         if (utilisateur is null)
@@ -423,8 +428,7 @@ public class AuthService : IAuthService
         ValiderRobustesseMotDePasse(request.NouveauMotDePasse); // ArgumentException → 400
 
         var emailNormalise = request.Email.Trim().ToLowerInvariant();
-        var utilisateur = await _db.Utilisateurs.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif)
+        var utilisateur = await CompteParEmailAsync(emailNormalise)
             ?? throw new UnauthorizedAccessException(Invalide);
 
         if (utilisateur.OtpCode is null || !utilisateur.OtpCode.StartsWith(PrefixeCodeReinit)
@@ -449,14 +453,18 @@ public class AuthService : IAuthService
                 : "Trop de tentatives. Demandez un nouveau code.");
         }
 
-        utilisateur.MotDePasseHash = BCrypt.Net.BCrypt.HashPassword(request.NouveauMotDePasse);
-        utilisateur.DoitChangerMotDePasse = false;
         utilisateur.OtpCode = null;
         utilisateur.OtpExpireAt = null;
         utilisateur.OtpTentatives = 0;
-        // Déconnecte les autres sessions ouvertes avec l'ancien mot de passe
-        utilisateur.RefreshToken = null;
-        utilisateur.RefreshTokenExpireAt = null;
+        // Même mot de passe dans toutes ses structures ; déconnecte les sessions ouvertes avec l'ancien
+        var nouveauHash = BCrypt.Net.BCrypt.HashPassword(request.NouveauMotDePasse);
+        foreach (var compte in await ComptesLiesAsync(utilisateur))
+        {
+            compte.MotDePasseHash = nouveauHash;
+            compte.DoitChangerMotDePasse = false;
+            compte.RefreshToken = null;
+            compte.RefreshTokenExpireAt = null;
+        }
         await _db.SaveChangesAsync();
 
         _logger.LogInformation("Mot de passe réinitialisé par e-mail pour l'utilisateur {UserId}.", utilisateur.Id);
@@ -479,6 +487,271 @@ public class AuthService : IAuthService
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    // ─── Plusieurs structures ─────────────────────────────────────────────────
+    private const int StructuresMax = 10;
+
+    /// <summary>
+    /// Compte à utiliser pour un e-mail. Une personne qui a plusieurs structures a un compte par structure
+    /// (même e-mail, même mot de passe) : on prend une structure utilisable, la dernière où elle s'est connectée.
+    /// </summary>
+    private async Task<Utilisateur?> CompteParEmailAsync(string emailNormalise)
+    {
+        var comptes = await _db.Utilisateurs
+            .IgnoreQueryFilters()
+            .Include(u => u.Tenant!).ThenInclude(t => t.Pays)
+            .Where(u => u.Email.ToLower() == emailNormalise && !u.IsDeleted && u.EstActif)
+            .ToListAsync();
+
+        return comptes
+            .OrderByDescending(u => u.Tenant is { EstActif: true } t && !(t.AbonnementExpireAt < DateTime.UtcNow))
+            .ThenByDescending(u => u.DerniereConnexionAt ?? DateTime.MinValue)
+            .ThenBy(u => u.CreatedAt)
+            .FirstOrDefault();
+    }
+
+    /// <summary>Tous les comptes de la même personne (elle-même comprise), dans toutes ses structures.</summary>
+    private async Task<List<Utilisateur>> ComptesLiesAsync(Utilisateur utilisateur)
+    {
+        var compte = utilisateur.CompteId ?? utilisateur.Id;
+        var liste = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Include(u => u.Tenant!).ThenInclude(t => t.Pays)
+            .Where(u => (u.Id == compte || u.CompteId == compte) && !u.IsDeleted)
+            .ToListAsync();
+        if (!liste.Any(u => u.Id == utilisateur.Id)) liste.Add(utilisateur);
+        return liste;
+    }
+
+    private async Task<Utilisateur> UtilisateurActifAsync(Guid utilisateurId)
+        => await _db.Utilisateurs.IgnoreQueryFilters()
+               .Include(u => u.Tenant!).ThenInclude(t => t.Pays)
+               .FirstOrDefaultAsync(u => u.Id == utilisateurId && !u.IsDeleted && u.EstActif)
+           ?? throw new UnauthorizedAccessException("Session invalide.");
+
+    public async Task<List<StructureDto>> StructuresAsync(Guid utilisateurId)
+    {
+        var utilisateur = await UtilisateurActifAsync(utilisateurId);
+        return (await ComptesLiesAsync(utilisateur))
+            .Where(u => u.EstActif && u.Tenant is not null)
+            .OrderBy(u => u.Tenant!.Nom)
+            .Select(u => new StructureDto(u.Tenant!.Id, u.Tenant.Nom, u.Tenant.Pays?.Nom ?? "", u.Role.ToString(),
+                u.Id == utilisateur.Id,
+                u.Tenant.EstActif && !(u.Tenant.AbonnementExpireAt < DateTime.UtcNow),
+                u.Tenant.AbonnementExpireAt))
+            .ToList();
+    }
+
+    /// <summary>Passe dans une autre de ses structures : nouvelle session, sans mot de passe ni code (même personne).</summary>
+    public async Task<AuthResponse> ChangerStructureAsync(Guid utilisateurId, Guid tenantId)
+    {
+        var utilisateur = await UtilisateurActifAsync(utilisateurId);
+        var cible = (await ComptesLiesAsync(utilisateur))
+            .FirstOrDefault(u => u.TenantId == tenantId && u.EstActif)
+            ?? throw new UnauthorizedAccessException("Vous n'avez pas accès à cette structure.");
+
+        VerifierStatutTenant(cible);
+        await AssurerReferentielTenantAsync(tenantId);
+        _logger.LogInformation("Changement de structure : utilisateur {De} → {Vers} (entreprise {Tenant}).", utilisateur.Id, cible.Id, tenantId);
+        return await EmettreTokensAsync(cible, cible.Tenant);
+    }
+
+    /// <summary>
+    /// Le gérant crée lui-même une nouvelle structure : entreprise séparée (données, utilisateurs, abonnement propres,
+    /// période d'essai comme une nouvelle inscription), dont il devient administrateur avec le même e-mail et mot de passe.
+    /// </summary>
+    public async Task<AuthResponse> CreerStructureAsync(Guid utilisateurId, CreerStructureRequest request)
+    {
+        var utilisateur = await UtilisateurActifAsync(utilisateurId);
+        if (utilisateur.Role != RoleUtilisateur.AdminTenant || utilisateur.Tenant is null)
+            throw new InvalidOperationException("Seul le gérant peut créer une nouvelle structure.");
+
+        var nom = (request.NomEntreprise ?? "").Trim();
+        if (nom.Length < 2 || nom.Length > 150)
+            throw new ArgumentException("Nom de la structure : entre 2 et 150 caractères.");
+
+        var comptes = await ComptesLiesAsync(utilisateur);
+        if (comptes.Count >= StructuresMax)
+            throw new InvalidOperationException($"Limite de {StructuresMax} structures atteinte. Contactez le support Finama.");
+        if (comptes.Any(c => c.Tenant is not null && string.Equals(c.Tenant.Nom.Trim(), nom, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Vous avez déjà une structure avec ce nom.");
+
+        var pays = await _db.Pays.FirstOrDefaultAsync(p => p.Id == request.PaysId && p.EstActif)
+            ?? throw new KeyNotFoundException("Pays introuvable.");
+
+        var slug = GenererSlug(nom);
+        if (await _db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.SlugUnique == slug))
+            slug = $"{slug}-{Guid.NewGuid().ToString()[..4]}";
+
+        var tenantId = Guid.NewGuid();
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var tenant = new Tenant
+        {
+            Id = tenantId,
+            Nom = nom,
+            SlugUnique = slug,
+            Email = utilisateur.Email,
+            PaysId = pays.Id,
+            Pays = pays,
+            DeviseBase = pays.DeviseCode,
+            TauxTVA = pays.TauxTVAStandard,
+            PlanComptableCode = "OHADA",
+            Plan = PlanAbonnement.Trial,
+            AbonnementExpireAt = DateTime.UtcNow.AddDays(AbonnementConstants.DureeEssaiJours),
+            EstActif = true,
+        };
+        _db.Tenants.Add(tenant);
+
+        var admin = new Utilisateur
+        {
+            TenantId = tenantId,
+            Nom = utilisateur.Nom,
+            Prenom = utilisateur.Prenom,
+            Email = utilisateur.Email,
+            MotDePasseHash = utilisateur.MotDePasseHash,
+            Role = RoleUtilisateur.AdminTenant,
+            EstActif = true,
+            DoitChangerMotDePasse = false,
+            CompteId = utilisateur.CompteId ?? utilisateur.Id,
+        };
+        _db.Utilisateurs.Add(admin);
+        utilisateur.CompteId ??= utilisateur.Id;   // le compte d'origine devient la référence du groupe
+
+        // Création déléguée : un administrateur qui n'est pas le gérant principal crée la structure →
+        // elle est aussi donnée au gérant principal (le plus ancien administrateur), qui la voit dans « Mes structures »
+        var principal = await GerantPrincipalAsync(utilisateur.TenantId!.Value);
+        if (principal is not null && (principal.CompteId ?? principal.Id) != (utilisateur.CompteId ?? utilisateur.Id))
+        {
+            _db.Utilisateurs.Add(CopieDansStructure(principal, tenantId, RoleUtilisateur.AdminTenant));
+            principal.CompteId ??= principal.Id;
+        }
+
+        _db.ClassesComptables.AddRange(ClassesOhadaParDefaut(tenantId));
+        _db.CompteComptables.AddRange(PlanComptableOhadaSeed.GenererPourTenant(tenantId));
+        _db.Exercices.Add(NouvelExercice(tenantId, DateTime.Today.Year));
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        _logger.LogInformation("Nouvelle structure {Tenant} « {Nom} » créée par l'utilisateur {UserId}.", tenantId, nom, utilisateur.Id);
+        return await EmettreTokensAsync(admin, tenant);
+    }
+
+    /// <summary>Gérant principal d'une structure : son plus ancien administrateur actif.</summary>
+    private Task<Utilisateur?> GerantPrincipalAsync(Guid tenantId)
+        => _db.Utilisateurs.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId && u.Role == RoleUtilisateur.AdminTenant && u.EstActif && !u.IsDeleted)
+            .OrderBy(u => u.CreatedAt)
+            .FirstOrDefaultAsync();
+
+    /// <summary>Compte de la même personne dans une autre structure (même e-mail, même mot de passe, comptes reliés).</summary>
+    private static Utilisateur CopieDansStructure(Utilisateur source, Guid tenantId, RoleUtilisateur role) => new()
+    {
+        TenantId = tenantId,
+        Nom = source.Nom,
+        Prenom = source.Prenom,
+        Email = source.Email,
+        MotDePasseHash = source.MotDePasseHash,
+        Role = role,
+        EstActif = true,
+        DoitChangerMotDePasse = source.DoitChangerMotDePasse,
+        CompteId = source.CompteId ?? source.Id,
+    };
+
+    private static readonly RoleUtilisateur[] RolesAttribuables =
+    [
+        RoleUtilisateur.AdminTenant, RoleUtilisateur.Comptable, RoleUtilisateur.Collaborateur, RoleUtilisateur.Lecture,
+        RoleUtilisateur.Commercial, RoleUtilisateur.Caissier, RoleUtilisateur.Magasinier
+    ];
+
+    /// <summary>
+    /// Personnes des autres structures où l'utilisateur est administrateur, qui n'ont pas encore accès à la structure actuelle.
+    /// Clé : un compte (une personne), même si elle est dans plusieurs de ces structures.
+    /// </summary>
+    private async Task<(Utilisateur Moi, List<(Utilisateur Personne, List<string> Structures)> Candidats)> CandidatsAccesAsync(Guid utilisateurId, Guid? tenantCible = null)
+    {
+        var moi = await UtilisateurActifAsync(utilisateurId);
+        var liesAdmin = (await ComptesLiesAsync(moi))
+            .Where(c => c.EstActif && c.Role == RoleUtilisateur.AdminTenant && c.TenantId is not null).ToList();
+        // Structure qui reçoit l'accès : l'actuelle, ou une autre de mes structures (page « Accès » de la vue d'ensemble)
+        var courant = tenantCible ?? moi.TenantId;
+        if (courant is null || !liesAdmin.Any(c => c.TenantId == courant))
+            throw new InvalidOperationException("Seul un administrateur de la structure peut donner des accès.");
+
+        var mesStructures = liesAdmin
+            .Where(c => c.TenantId != courant)
+            .Select(c => c.TenantId!.Value).ToList();
+        if (mesStructures.Count == 0) return (moi, []);
+
+        var personnes = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Include(u => u.Tenant)
+            .Where(u => u.TenantId != null && mesStructures.Contains(u.TenantId.Value) && u.EstActif && !u.IsDeleted
+                        && u.Role != RoleUtilisateur.SuperAdmin && u.Role != RoleUtilisateur.Support)
+            .ToListAsync();
+
+        var dejaIci = (await _db.Utilisateurs.IgnoreQueryFilters()
+                .Where(u => u.TenantId == courant && !u.IsDeleted)
+                .Select(u => new { u.Id, u.CompteId, u.Email }).ToListAsync());
+        var comptesIci = dejaIci.Select(u => u.CompteId ?? u.Id).ToHashSet();
+        var emailsIci = dejaIci.Select(u => u.Email.ToLower()).ToHashSet();
+
+        var candidats = personnes
+            .Where(p => !comptesIci.Contains(p.CompteId ?? p.Id) && !emailsIci.Contains(p.Email.ToLower()))
+            .GroupBy(p => p.CompteId ?? p.Id)
+            .Select(g => (g.OrderBy(p => p.CreatedAt).First(), g.Select(p => p.Tenant?.Nom ?? "").Distinct().ToList()))
+            .ToList();
+        return (moi, candidats);
+    }
+
+    public async Task<List<PersonneStructuresDto>> PersonnesAutresStructuresAsync(Guid utilisateurId)
+    {
+        var (_, candidats) = await CandidatsAccesAsync(utilisateurId);
+        return candidats
+            .OrderBy(c => c.Personne.Nom).ThenBy(c => c.Personne.Prenom)
+            .Select(c => new PersonneStructuresDto(c.Personne.Id, c.Personne.NomComplet, c.Personne.Email,
+                string.Join(", ", c.Structures), c.Personne.Role.ToString()))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Donne à une personne d'une autre structure du gérant l'accès à la structure actuelle, avec le rôle choisi.
+    /// Elle garde son e-mail et son mot de passe, et voit la structure dans « Mes structures ».
+    /// </summary>
+    public async Task DonnerAccesStructureAsync(Guid utilisateurId, DonnerAccesStructureRequest request, Guid? tenantCible = null)
+    {
+        if (!Enum.TryParse<RoleUtilisateur>(request.Role, out var role) || !RolesAttribuables.Contains(role))
+            throw new ArgumentException("Rôle invalide.");
+
+        var (moi, candidats) = await CandidatsAccesAsync(utilisateurId, tenantCible);
+        var tenantId = tenantCible ?? moi.TenantId!.Value;
+        // La personne peut être désignée par n'importe lequel de ses comptes (même compte relié ou même e-mail)
+        var demande = await _db.Utilisateurs.IgnoreQueryFilters().Where(u => u.Id == request.UtilisateurId)
+            .Select(u => new { Cle = u.CompteId ?? u.Id, Email = u.Email.ToLower() }).FirstOrDefaultAsync();
+        var cible = candidats.Select(c => c.Personne).FirstOrDefault(p => p.Id == request.UtilisateurId
+                || (demande != null && ((p.CompteId ?? p.Id) == demande.Cle || p.Email.ToLower() == demande.Email)))
+            ?? throw new InvalidOperationException("Cette personne n'est pas dans une de vos structures, ou elle a déjà accès à celle-ci.");
+
+        // Accès retiré plus tôt (ligne supprimée, même e-mail) : on la réactive, l'index unique (entreprise, e-mail) interdit un doublon
+        var ancienne = await _db.Utilisateurs.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.TenantId == tenantId && u.IsDeleted && u.Email.ToLower() == cible.Email.ToLower());
+        if (ancienne is not null)
+        {
+            ancienne.IsDeleted = false;
+            ancienne.EstActif = true;
+            ancienne.Role = role;
+            ancienne.ProfilId = null;
+            ancienne.Nom = cible.Nom;
+            ancienne.Prenom = cible.Prenom;
+            ancienne.MotDePasseHash = cible.MotDePasseHash;
+            ancienne.DoitChangerMotDePasse = cible.DoitChangerMotDePasse;
+            ancienne.CompteId = cible.CompteId ?? cible.Id;
+        }
+        else
+            _db.Utilisateurs.Add(CopieDansStructure(cible, tenantId, role));
+        cible.CompteId ??= cible.Id;
+        await _db.SaveChangesAsync();
+        _logger.LogInformation("Accès à l'entreprise {Tenant} donné à l'utilisateur {Cible} par {Admin}.", tenantId, cible.Id, moi.Id);
+    }
 
     private async Task<AuthResponse> EmettreTokensAsync(Utilisateur utilisateur, Tenant? tenant)
     {

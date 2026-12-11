@@ -661,7 +661,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("11111111-1111-1111-1111-111111111111"),
                             Code = "USD",
-                            CreatedAt = new DateTime(2026, 12, 7, 13, 26, 39, 784, DateTimeKind.Utc).AddTicks(5307),
+                            CreatedAt = new DateTime(2026, 12, 11, 10, 17, 27, 61, DateTimeKind.Utc).AddTicks(1753),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -673,7 +673,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("22222222-2222-2222-2222-222222222222"),
                             Code = "XOF",
-                            CreatedAt = new DateTime(2026, 12, 7, 13, 26, 39, 812, DateTimeKind.Utc).AddTicks(7565),
+                            CreatedAt = new DateTime(2026, 12, 11, 10, 17, 27, 84, DateTimeKind.Utc).AddTicks(3982),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -685,7 +685,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("33333333-3333-3333-3333-333333333333"),
                             Code = "EUR",
-                            CreatedAt = new DateTime(2026, 12, 7, 13, 26, 39, 812, DateTimeKind.Utc).AddTicks(7746),
+                            CreatedAt = new DateTime(2026, 12, 11, 10, 17, 27, 84, DateTimeKind.Utc).AddTicks(4141),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -697,7 +697,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("44444444-4444-4444-4444-444444444444"),
                             Code = "GHS",
-                            CreatedAt = new DateTime(2026, 12, 7, 13, 26, 39, 812, DateTimeKind.Utc).AddTicks(7762),
+                            CreatedAt = new DateTime(2026, 12, 11, 10, 17, 27, 84, DateTimeKind.Utc).AddTicks(4166),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -709,7 +709,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("55555555-5555-5555-5555-555555555555"),
                             Code = "NGN",
-                            CreatedAt = new DateTime(2026, 12, 7, 13, 26, 39, 812, DateTimeKind.Utc).AddTicks(7771),
+                            CreatedAt = new DateTime(2026, 12, 11, 10, 17, 27, 84, DateTimeKind.Utc).AddTicks(4175),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -2334,6 +2334,9 @@ namespace Finama.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CompteId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -2400,6 +2403,8 @@ namespace Finama.Infrastructure.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompteId");
 
                     b.HasIndex("TenantId", "Email")
                         .IsUnique()

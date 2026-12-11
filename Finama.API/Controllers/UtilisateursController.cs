@@ -209,6 +209,9 @@ public class UtilisateursController : ControllerBase
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
 
         var emailChange = !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase);
+        // Compte relié à plusieurs structures : l'e-mail est commun, il ne se change pas dans une seule
+        if (emailChange && (user.CompteId != null || await _db.Utilisateurs.IgnoreQueryFilters().AnyAsync(u => u.CompteId == user.Id)))
+            return BadRequest(new { message = "Ce compte est utilisé dans plusieurs structures : son e-mail ne peut pas être changé ici. Contactez le support Finama." });
         if (emailChange && await _db.Utilisateurs.IgnoreQueryFilters().AnyAsync(u => u.Id != id && u.Email.ToLower() == email))
             return BadRequest(new { message = "Cette adresse e-mail est déjà utilisée par un autre compte." });
 
@@ -236,6 +239,11 @@ public class UtilisateursController : ControllerBase
     {
         var (user, erreur) = await ObtenirCibleAsync(id);
         if (erreur is not null) return erreur;
+
+        // Personne présente dans plusieurs structures : son mot de passe est commun à toutes,
+        // l'administrateur d'une seule structure ne peut pas le changer (elle utilise « Mot de passe oublié »)
+        if (user!.CompteId != null || await _db.Utilisateurs.IgnoreQueryFilters().AnyAsync(u => u.CompteId == user.Id))
+            return BadRequest(new { message = $"{user.Prenom} utilise plusieurs structures : son mot de passe ne peut pas être réinitialisé ici. Elle doit cliquer sur « Mot de passe oublié » à la connexion." });
 
         var motDePasseTemp = "Finama@" + RandomNumberGenerator.GetInt32(100000, 1000000);
 

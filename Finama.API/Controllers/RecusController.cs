@@ -29,11 +29,13 @@ public class RecusController : ControllerBase
     private readonly ICommerceDbContext _commerce;
     private readonly AppDbContext _db;
     private readonly byte[] _cle;
+    private readonly Finama.API.Emecef.EmecefService _emecef;
 
-    public RecusController(ICommerceDbContext commerce, AppDbContext db, IOptions<JwtSettings> jwt)
+    public RecusController(ICommerceDbContext commerce, AppDbContext db, IOptions<JwtSettings> jwt, Finama.API.Emecef.EmecefService emecef)
     {
         _commerce = commerce;
         _db = db;
+        _emecef = emecef;
         _cle = Encoding.UTF8.GetBytes("recu:" + jwt.Value.SecretKey);
     }
 
@@ -123,7 +125,10 @@ public class RecusController : ControllerBase
             string.IsNullOrWhiteSpace(t?.Devise) ? "FCFA" : t!.Devise,
             reglages?.RecuEntete, reglages?.RecuPied, reglages?.RecuMentionFacture ?? true,
             detailsClient, payant ? v.Note : null,
-            livreur, v.LieuLivraison, v.FraisLivraison);
+            livreur, v.LieuLivraison, v.FraisLivraison,
+            await _emecef.InfosAsync(v.Id, ct, horsFiltre) is { } e
+                ? new RecuPdf.Mecef(e.Statut == "Normalisee", e.Ifu, e.CodeMecef, e.QrCode, e.Compteurs, e.Nim, e.DateMecef, e.ModeTest)
+                : null);
 
         return RecuPdf.Generer(donnees);
     }

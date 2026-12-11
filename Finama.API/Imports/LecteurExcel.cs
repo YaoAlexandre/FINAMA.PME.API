@@ -113,8 +113,12 @@ public sealed class LecteurExcel
         return parties.Count == 0 ? null : string.Join(" ", parties);
     }
 
-    /// <summary>Lignes de données non vides de toutes les feuilles lues. Au plus <see cref="LignesMax"/> en tout.</summary>
-    public IEnumerable<LigneExcel> Lignes()
+    /// <summary>
+    /// Lignes de données non vides de toutes les feuilles lues. Au plus <see cref="LignesMax"/> en tout.
+    /// remplirFusions : une cellule fusionnée sur plusieurs lignes (nom du client sur 3 lignes, une par produit) donne
+    /// sa valeur à chaque ligne, et pas seulement à la première (Excel range le contenu dans la cellule du haut).
+    /// </summary>
+    public IEnumerable<LigneExcel> Lignes(bool remplirFusions = false)
     {
         var total = _feuilles.Sum(f => (f.Feuille.LastRowUsed()?.RowNumber() ?? f.LigneEntetes) - f.LigneEntetes);
         if (total > LignesMax)
@@ -125,7 +129,7 @@ public sealed class LecteurExcel
             var derniere = f.Feuille.LastRowUsed()?.RowNumber() ?? f.LigneEntetes;
             for (var l = f.LigneEntetes + 1; l <= derniere; l++)
             {
-                var ligne = new LigneExcel(f.Feuille.Row(l), f.Colonnes, f.Rang * PasFeuille + l);
+                var ligne = new LigneExcel(f.Feuille.Row(l), f.Colonnes, f.Rang * PasFeuille + l, remplirFusions);
                 if (!ligne.EstVide) yield return ligne;
             }
         }
@@ -186,22 +190,32 @@ public sealed class LigneExcel
 {
     private readonly IXLRow _ligne;
     private readonly Dictionary<string, int> _colonnes;
+    private readonly bool _remplirFusions;
 
-    internal LigneExcel(IXLRow ligne, Dictionary<string, int> colonnes, int numero)
+    internal LigneExcel(IXLRow ligne, Dictionary<string, int> colonnes, int numero, bool remplirFusions = false)
     {
         _ligne = ligne;
         _colonnes = colonnes;
+        _remplirFusions = remplirFusions;
         Numero = numero;
     }
 
     /// <summary>N° de ligne Excel (1re feuille lue) ou rang de la feuille × PasFeuille + n° de ligne (feuilles suivantes).</summary>
     public int Numero { get; }
 
-    public bool EstVide => _colonnes.Values.All(c => TexteCellule(_ligne.Cell(c)) is null);
+    public bool EstVide => _colonnes.Values.All(c => TexteCellule(Cellule(c)) is null);
 
     /// <summary>Texte de la cellule (un nombre est écrit sans décimales inutiles ni séparateur : 0709336832 reste tel quel s'il est en texte).</summary>
     public string? Texte(string champ)
-        => _colonnes.TryGetValue(champ, out var col) ? TexteCellule(_ligne.Cell(col)) : null;
+        => _colonnes.TryGetValue(champ, out var col) ? TexteCellule(Cellule(col)) : null;
+
+    /// <summary>Cellule de la colonne ; fusionnée et vide : la cellule du haut de la fusion, qui porte la valeur.</summary>
+    private IXLCell Cellule(int col)
+    {
+        var cellule = _ligne.Cell(col);
+        if (!_remplirFusions || !cellule.IsEmpty() || !cellule.IsMerged()) return cellule;
+        try { return cellule.MergedRange()?.FirstCell() ?? cellule; } catch { return cellule; }
+    }
 
     /// <summary>Valeur calculée comprise pour une formule ; une formule en erreur (« #N/A »…) compte comme vide.</summary>
     private static string? TexteCellule(IXLCell cellule)

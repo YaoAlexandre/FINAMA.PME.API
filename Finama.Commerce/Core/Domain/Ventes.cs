@@ -155,6 +155,17 @@ public class ParametresCommerce : TenantEntity
     public bool RecuAfficherQr { get; set; } = true;
     public bool RecuMentionFacture { get; set; } = true;   // « Ce ticket ne tient pas lieu de facture »
     public bool RecuInfosClient { get; set; } = true;      // adresse, téléphone et NIF du client sous son nom
+
+    // ── e-MECeF (Bénin) : chaque ticket devient une facture normalisée DGI ──
+    public bool EmecefActif { get; set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(20)]
+    public string? EmecefIfu { get; set; }
+    /// <summary>Jeton DGI chiffré (jamais renvoyé au navigateur).</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(4000)]
+    public string? EmecefJetonChiffre { get; set; }
+    public bool EmecefModeTest { get; set; } = true;
+    /// <summary>Entreprise au régime TPS : tous les articles en groupe de taxe E.</summary>
+    public bool EmecefRegimeTps { get; set; }
 }
 
 /// <summary>Numérotation continue des documents (tickets, inventaires), incrémentée atomiquement en SQL.</summary>

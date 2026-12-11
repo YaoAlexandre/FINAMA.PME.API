@@ -915,6 +915,86 @@ namespace Finama.Commerce.Migrations
                     b.ToTable("Mouvements");
                 });
 
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.NormalisationEmecef", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodeMecef")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("Compteurs")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DateDerniereTentative")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DateMecef")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("MessageErreur")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("ModeTest")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Nim")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("QrCode")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("Statut")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Tentatives")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("TotalDgi")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("TypeFacture")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<string>("Uid")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("VenteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Statut");
+
+                    b.HasIndex("VenteId", "TypeFacture")
+                        .IsUnique();
+
+                    b.ToTable("NormalisationsEmecef", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Commerce.Core.Domain.Paiement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -978,6 +1058,23 @@ namespace Finama.Commerce.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("EmecefActif")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("EmecefIfu")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("EmecefJetonChiffre")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<bool>("EmecefModeTest")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("EmecefRegimeTps")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -1450,6 +1547,142 @@ namespace Finama.Commerce.Migrations
                     b.ToTable("SuperviseurPins");
                 });
 
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.TransfertStructure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CibleNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("CibleTenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DateAnnulation")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DateEnvoi")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DateReception")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("EnvoyeParId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EnvoyeParNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("MagasinCibleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MagasinCibleNom")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("MagasinSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MagasinSourceNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Numero")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid?>("RecuParId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RecuParNom")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("SourceNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("SourceTenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Statut")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CibleTenantId");
+
+                    b.HasIndex("SourceTenantId");
+
+                    b.ToTable("TransfertsStructures", (string)null);
+                });
+
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.TransfertStructureLigne", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodeBarres")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("CoutUnitaire")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateOnly?>("DatePeremption")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Libelle")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<Guid?>("LotSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("NumeroLot")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("ProduitCibleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProduitSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantite")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("TransfertId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TransfertId");
+
+                    b.ToTable("TransfertsStructuresLignes", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Commerce.Core.Domain.Vente", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1737,6 +1970,15 @@ namespace Finama.Commerce.Migrations
                     b.Navigation("Produit");
                 });
 
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.TransfertStructureLigne", b =>
+                {
+                    b.HasOne("Finama.Commerce.Core.Domain.TransfertStructure", null)
+                        .WithMany("Lignes")
+                        .HasForeignKey("TransfertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Finama.Commerce.Core.Domain.VenteLigne", b =>
                 {
                     b.HasOne("Finama.Commerce.Core.Domain.Vente", null)
@@ -1771,6 +2013,11 @@ namespace Finama.Commerce.Migrations
             modelBuilder.Entity("Finama.Commerce.Core.Domain.SessionCaisse", b =>
                 {
                     b.Navigation("Cloture");
+                });
+
+            modelBuilder.Entity("Finama.Commerce.Core.Domain.TransfertStructure", b =>
+                {
+                    b.Navigation("Lignes");
                 });
 
             modelBuilder.Entity("Finama.Commerce.Core.Domain.Vente", b =>

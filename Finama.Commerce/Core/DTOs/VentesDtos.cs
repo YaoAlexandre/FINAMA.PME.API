@@ -33,7 +33,12 @@ public record TicketPaiementDto(ModePaiement Mode, decimal Montant, decimal Mont
 public record TicketDto(Guid Id, string NumeroTicket, DateTime DateVente, StatutVente Statut, decimal TotalHT, decimal TotalTVA,
                         decimal TotalRemise, decimal TotalTTC, decimal MontantPaye, decimal RenduMonnaie,
                         IReadOnlyList<TicketLigneDto> Lignes, IReadOnlyList<TicketPaiementDto> Paiements,
-                        string? LivreurNom = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
+                        string? LivreurNom = null, string? LieuLivraison = null, decimal FraisLivraison = 0,
+                        EmecefTicketDto? Emecef = null);
+
+/// <summary>Facture normalisée e-MECeF du ticket (Bénin). Statut : EnAttente, Normalisee ou Erreur.</summary>
+public record EmecefTicketDto(string Statut, string? Ifu, string? CodeMecef, string? QrCode, string? Compteurs, string? Nim,
+                              string? DateMecef, bool ModeTest, string? Erreur);
 
 public record VentesQuery(Guid? SessionCaisseId, DateTime? Du, DateTime? Au, int Page = 1, int PageSize = 50);
 public record VenteListeDto(Guid Id, string NumeroTicket, DateTime DateVente, StatutVente Statut, decimal TotalTTC, int NbArticles);

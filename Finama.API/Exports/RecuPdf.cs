@@ -16,7 +16,11 @@ public static class RecuPdf
         decimal TotalHT, decimal TotalTVA, decimal TotalRemise, decimal TotalTTC, decimal Rendu, string Devise,
         string? Entete = null, string? Pied = null, bool MentionFacture = true,
         IReadOnlyList<string>? ClientDetails = null, string? Note = null,
-        string? Livreur = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
+        string? Livreur = null, string? LieuLivraison = null, decimal FraisLivraison = 0,
+        Mecef? Emecef = null);
+
+    /// <summary>Éléments de sécurité e-MECeF (Bénin). Statut « Normalisee » ou ticket en attente de normalisation.</summary>
+    public sealed record Mecef(bool Normalisee, string? Ifu, string? CodeMecef, string? QrCode, string? Compteurs, string? Nim, string? DateMecef, bool ModeTest);
 
     public sealed record Ligne(string Libelle, decimal Quantite, decimal PrixUnitaire, decimal Remise, decimal Montant);
     public sealed record Reglement(string Mode, decimal Montant, string? Reference);
@@ -121,16 +125,45 @@ public static class RecuPdf
                 }
                 if (d.Rendu > 0) Total("Rendu monnaie", M(d.Rendu, d.Devise));
 
+                if (d.Emecef is { } e)
+                {
+                    // Facture normalisée DGI (Bénin) : éléments de sécurité obligatoires + QR code
+                    c.Item().PaddingVertical(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Medium);
+                    if (e.Normalisee)
+                    {
+                        c.Item().AlignCenter().Text(e.ModeTest ? "FACTURE NORMALISÉE (TEST)" : "FACTURE NORMALISÉE").Bold();
+                        if (!string.IsNullOrWhiteSpace(e.Ifu)) c.Item().Text($"IFU : {e.Ifu}").FontSize(7);
+                        c.Item().Text($"Code MECeF/DGI : {e.CodeMecef}").FontSize(7).SemiBold();
+                        c.Item().Text($"MECeF NIM : {e.Nim}").FontSize(7);
+                        c.Item().Text($"Compteurs : {e.Compteurs}").FontSize(7);
+                        c.Item().Text($"Heure MECeF : {e.DateMecef}").FontSize(7);
+                        if (QrPng(e.QrCode) is { } qr)
+                            c.Item().PaddingTop(2).AlignCenter().Width(26, Unit.Millimetre).Image(qr);
+                    }
+                    else
+                    {
+                        c.Item().AlignCenter().Text("Facture normalisée en attente (DGI)").FontSize(7).Italic();
+                    }
+                }
+
                 var pied = Lignes(d.Pied).ToList();
                 if (pied.Count == 0) pied.Add("Merci de votre visite !");
                 c.Item().PaddingTop(6).AlignCenter().Text(pied[0]).Bold();
                 foreach (var ligne in pied.Skip(1))
                     c.Item().AlignCenter().Text(ligne);
-                if (d.MentionFacture)
+                if (d.MentionFacture && d.Emecef is not { Normalisee: true })
                     c.Item().AlignCenter().Text("Ce ticket ne tient pas lieu de facture.").FontSize(6);
                 c.Item().AlignCenter().Text("Reçu émis avec Finama").FontSize(6).FontColor(Colors.Grey.Darken1);
             });
         })).GeneratePdf();
+    }
+
+    private static byte[]? QrPng(string? texte)
+    {
+        if (string.IsNullOrWhiteSpace(texte)) return null;
+        using var generateur = new QRCoder.QRCodeGenerator();
+        using var donnees = generateur.CreateQrCode(texte, QRCoder.QRCodeGenerator.ECCLevel.M);
+        return new QRCoder.PngByteQRCode(donnees).GetGraphic(8);
     }
 
     private static IEnumerable<string> Lignes(string? texte) =>

@@ -32,6 +32,7 @@ public class UtilisateurConfiguration : IEntityTypeConfiguration<Utilisateur>
     {
         b.HasKey(e => e.Id);
         b.HasIndex(e => new { e.TenantId, e.Email }).IsUnique();
+        b.HasIndex(e => e.CompteId);   // comptes d'une même personne dans plusieurs structures
         b.Property(e => e.Email).HasMaxLength(200).IsRequired();
         b.Property(e => e.Nom).HasMaxLength(100).IsRequired();
         b.Property(e => e.Prenom).HasMaxLength(100).IsRequired();

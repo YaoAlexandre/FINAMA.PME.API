@@ -117,7 +117,7 @@ public class ImportsCommerceController : ControllerBase
         {
             await using var flux = fichier!.OpenReadStream();
             var lecteur = LecteurExcel.Ouvrir(flux, ChampsClients, "nom", "Nom & Prénom");
-            var lignes = LireLignes(lecteur, ChampsClients.Keys);
+            var lignes = LireLignes(lecteur, ChampsClients.Keys, remplirFusions: true);   // nom fusionné sur plusieurs lignes
             if (lignes.Count == 0) return UnprocessableEntity(new { message = "Aucune ligne à importer sous les en-têtes." });
             var analyse = await AnalyserClientsAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, false, 0, ct);
             return Ok(analyse with { Avertissement = lecteur.Avertissement("Nom & Prénom"), Feuilles = lecteur.FeuillesLues.ToList() });
@@ -478,8 +478,8 @@ public class ImportsCommerceController : ControllerBase
     }
 
     /// <summary>Toutes les clés présentes (null si la colonne manque), textes nettoyés.</summary>
-    private static List<LigneSaisieImport> LireLignes(LecteurExcel lecteur, IEnumerable<string> cles)
-        => lecteur.Lignes().Select(l => new LigneSaisieImport(l.Numero, cles.ToDictionary(c => c, c => l.Texte(c)))).ToList();
+    private static List<LigneSaisieImport> LireLignes(LecteurExcel lecteur, IEnumerable<string> cles, bool remplirFusions = false)
+        => lecteur.Lignes(remplirFusions).Select(l => new LigneSaisieImport(l.Numero, cles.ToDictionary(c => c, c => l.Texte(c)))).ToList();
 
     private static List<LigneSaisieImport> Nettoyer(List<LigneSaisieImport> lignes, IEnumerable<string> cles)
         => lignes.Select(l => new LigneSaisieImport(l.Ligne, cles.ToDictionary(c => c, c =>

@@ -92,6 +92,14 @@ builder.Services.Configure<PushOptions>(builder.Configuration.GetSection("Push")
 builder.Services.AddScoped<IPushService, PushService>();
 builder.Services.AddHostedService<AlertesPushService>();
 builder.Services.AddFinamaCommerce(builder.Configuration);
+
+// e-MECeF (Bénin) : facture normalisée DGI des tickets de caisse
+builder.Services.AddHttpClient(Finama.API.Emecef.EmecefClient.NomClientHttp, c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<Finama.API.Emecef.EmecefClient>();
+builder.Services.AddScoped<Finama.API.Emecef.EmecefService>();
+builder.Services.AddScoped<Finama.API.Groupe.TableauBordGroupeService>();
+builder.Services.AddScoped<Finama.API.Groupe.GroupeService>();
+builder.Services.AddScoped<Finama.API.Groupe.TransfertsStructuresService>();
 builder.Services.AddHostedService<AlertesPlateformeService>();
 builder.Services.AddHostedService<RappelsAbonnementService>();
 builder.Services.AddHostedService<DepensesRecurrentesService>();

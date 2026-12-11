@@ -64,6 +64,8 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     // ── Commandes clients (stock réservé avant la vente) ──
     public DbSet<Commande> Commandes => Set<Commande>();
     public DbSet<CommandeLigne> CommandeLignes => Set<CommandeLigne>();
+    public DbSet<NormalisationEmecef> NormalisationsEmecef => Set<NormalisationEmecef>();
+    public DbSet<TransfertStructure> TransfertsStructures => Set<TransfertStructure>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
