@@ -94,6 +94,20 @@ public class SuperAdminController : ControllerBase
         catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
+    /// <summary>Essai des fonctions payantes jusqu'à une date et délai de grâce après l'échéance.</summary>
+    [Authorize(Roles = "SuperAdmin")]
+    [HttpPut("tenants/{tenantId:guid}/acces-abonnement")]
+    public async Task<IActionResult> ModifierAccesAbonnement(Guid tenantId, [FromBody] ModifierAccesAbonnementRequest request)
+    {
+        try
+        {
+            await _superAdminService.ModifierAccesAbonnementAsync(tenantId, request);
+            return Ok(new { message = "Essai des fonctions payantes et délai de grâce mis à jour." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
     // ===== Paiements d'abonnement =====
 
     /// <summary>Paiements reçus. du / au en UTC (au exclu) ; sans filtre, tous les paiements.</summary>

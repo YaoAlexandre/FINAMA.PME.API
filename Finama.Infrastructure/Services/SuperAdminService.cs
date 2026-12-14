@@ -22,6 +22,7 @@ public interface ISuperAdminService
     Task SupprimerTenantAsync(Guid tenantId, string confirmationNom);
     Task ActiverAbonnementAsync(Guid tenantId, ActiverAbonnementRequest request, Guid? parId = null, string? parNom = null);
     Task ModifierEcheanceAsync(Guid tenantId, ModifierEcheanceRequest request);
+    Task ModifierAccesAbonnementAsync(Guid tenantId, ModifierAccesAbonnementRequest request);
 
     // Paiements d'abonnement
     Task<List<PaiementAbonnementDto>> ObtenirPaiementsAsync(DateTime? du, DateTime? au, Guid? tenantId);
@@ -404,7 +405,7 @@ public class SuperAdminService : ISuperAdminService
                 t.EstActif,
                 _db.Utilisateurs.IgnoreQueryFilters()
                     .Count(u => u.TenantId == t.Id && !u.IsDeleted),
-                null, 1, null))
+                null, 1, null, t.EssaiProJusquau, t.JoursGrace))
             .ToListAsync();
 
         // Groupes : structures d'un même gérant principal (comptes reliés), facturées ensemble
@@ -609,6 +610,37 @@ public class SuperAdminService : ISuperAdminService
         await _journal.NoterAsync("Échéance modifiée", tenant.Nom, tenant.Id,
             $"{avant} → {tenant.Plan}, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}" +
             (structures.Count > 1 ? $" · groupe de {structures.Count} structures : {string.Join(", ", structures.Select(s => s.Nom))}" : ""));
+    }
+
+    /// <summary>Ouvre les fonctions payantes à une entreprise en essai jusqu'à une date, et règle son délai de grâce après l'échéance.</summary>
+    public async Task ModifierAccesAbonnementAsync(Guid tenantId, ModifierAccesAbonnementRequest request)
+    {
+        var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId)
+            ?? throw new KeyNotFoundException("Entreprise introuvable.");
+        if (request.JoursGrace < 0 || request.JoursGrace > AbonnementConstants.JoursGraceMax)
+            throw new InvalidOperationException($"Le délai de grâce doit être compris entre 0 et {AbonnementConstants.JoursGraceMax} jours.");
+        DateTime? essaiPro = null;
+        if (request.EssaiProJusquau is { } d)
+        {
+            if (d.Date < DateTime.UtcNow.Date || d > DateTime.UtcNow.AddYears(1))
+                throw new InvalidOperationException("Date de fin de l'essai des fonctions payantes invalide (aujourd'hui à un an au plus).");
+            // Fin de journée : les fonctions restent ouvertes toute la journée choisie
+            essaiPro = DateTime.SpecifyKind(d.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc);
+        }
+
+        var avant = $"essai pro {(tenant.EssaiProJusquau is { } a ? a.ToString("dd/MM/yyyy") : "non")}, grâce {tenant.JoursGrace} j";
+        var structures = request.AppliquerAuGroupe ? await StructuresDuGroupeAsync(tenant) : new List<Tenant> { tenant };
+        foreach (var t in structures)
+        {
+            t.EssaiProJusquau = essaiPro;
+            t.JoursGrace = request.JoursGrace;
+            t.UpdatedAt = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync();
+
+        await _journal.NoterAsync("Accès abonnement modifié", tenant.Nom, tenant.Id,
+            $"{avant} → essai pro {(essaiPro is { } e ? e.ToString("dd/MM/yyyy") : "non")}, grâce {request.JoursGrace} j" +
+            (structures.Count > 1 ? $" · groupe de {structures.Count} structures" : ""));
     }
 
     // ===== Paiements d'abonnement =====

@@ -26,6 +26,17 @@ public class Tenant : BaseEntity
     public PlanAbonnement Plan { get; set; } = PlanAbonnement.Trial;
     public DateTime? AbonnementExpireAt { get; set; }
     public bool EstActif { get; set; } = true;
+    /// <summary>Essai gratuit : fonctions payantes ouvertes jusqu'à cette date (fixée par le SuperAdmin) ; null = verrouillées.</summary>
+    public DateTime? EssaiProJusquau { get; set; }
+    /// <summary>Jours d'accès laissés après la fin de l'abonnement ou de l'essai, avant le blocage (délai de grâce).</summary>
+    public int JoursGrace { get; set; } = AbonnementConstants.JoursGraceDefaut;
+
+    /// <summary>Dernier instant d'accès : fin de l'abonnement + délai de grâce (null : pas d'échéance).</summary>
+    public DateTime? FinAcces => AbonnementExpireAt?.AddDays(JoursGrace);
+    /// <summary>Vrai tant que la fin de l'abonnement + le délai de grâce n'est pas dépassée.</summary>
+    public bool AccesOuvert(DateTime maintenant) => !(FinAcces < maintenant);
+    /// <summary>Fonctions réservées ouvertes : formule payante, ou essai avec fonctions payantes ouvertes par le SuperAdmin.</summary>
+    public bool FonctionsPayantes(DateTime maintenant) => Plan != PlanAbonnement.Trial || EssaiProJusquau > maintenant;
     // ─── Coordonnées de paiement (imprimées sur les factures et les devis) ────
     public string? BanqueNom { get; set; }
     /// <summary>RIB / numéro de compte (historique : ce champ porte le RIB, pas le code BIC).</summary>
@@ -106,4 +117,7 @@ public enum PlanAbonnement
 public static class AbonnementConstants
 {
     public const int DureeEssaiJours = 30;
+    /// <summary>Délai de grâce par défaut après l'échéance, avant le blocage.</summary>
+    public const int JoursGraceDefaut = 7;
+    public const int JoursGraceMax = 90;
 }

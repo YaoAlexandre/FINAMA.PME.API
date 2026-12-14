@@ -94,7 +94,7 @@ public class TableauBordGroupeService
 
             var tresorerie = await TresorerieAsync(t.Id, maintenant, ct);
 
-            var active = t.EstActif && t.Actif && (t.AbonnementExpireAt is null || t.AbonnementExpireAt > maintenant);
+            var active = t.EstActif && t.Actif && t.AccesOuvert(maintenant);
 
             structures.Add(new StructureGroupeDto(
                 t.Id, t.Nom, t.Pays?.Nom ?? "", t.DeviseBase, t.Id == tenantCourant, active, t.Plan.ToString(), t.AbonnementExpireAt,

@@ -36,14 +36,29 @@ public class ModulesController : ControllerBase
 
         var tenant = await _db.Tenants.AsNoTracking()
             .Where(t => t.Id == tenantId)
-            .Select(t => new { t.Modules, t.Plan, t.AbonnementExpireAt })
+            .Select(t => new { t.Modules, t.Plan, t.AbonnementExpireAt, t.EssaiProJusquau, t.JoursGrace })
             .FirstOrDefaultAsync(ct);
+        if (tenant is null) return Ok(Dto(ModuleFinama.Aucun, abonnementPayant: false));
 
-        // abonnementPayant : l'application verrouille les fonctions réservées pendant l'essai gratuit
-        // finEssai : date de fin de l'essai gratuit, pour le bandeau « il vous reste X jours »
-        var enEssai = tenant is not null && tenant.Plan == PlanAbonnement.Trial;
-        return Ok(Dto(tenant?.Modules ?? ModuleFinama.Aucun, abonnementPayant: tenant is not null && !enEssai,
-            finEssai: enEssai ? tenant!.AbonnementExpireAt : null));
+        // abonnementPayant : l'application verrouille les fonctions réservées pendant l'essai gratuit,
+        // sauf si le SuperAdmin les a ouvertes jusqu'à une date (essai des fonctions payantes).
+        // finEssai : date de fin de l'essai gratuit, pour le bandeau « il vous reste X jours ».
+        // abonnement : formule, échéance et délai de grâce (page « Mon abonnement » et bandeau d'échéance dépassée).
+        var maintenant = DateTime.UtcNow;
+        var enEssai = tenant.Plan == PlanAbonnement.Trial;
+        var essaiPro = enEssai && tenant.EssaiProJusquau > maintenant;
+        var finAcces = tenant.AbonnementExpireAt?.AddDays(tenant.JoursGrace);
+        var abonnement = new
+        {
+            plan = tenant.Plan.ToString(),
+            expireAt = tenant.AbonnementExpireAt,
+            joursGrace = tenant.JoursGrace,
+            finAcces,
+            enGrace = tenant.AbonnementExpireAt < maintenant && !(finAcces < maintenant),
+            essaiProJusquau = essaiPro ? tenant.EssaiProJusquau : null,
+        };
+        return Ok(Dto(tenant.Modules, abonnementPayant: !enEssai || essaiPro,
+            finEssai: enEssai ? tenant.AbonnementExpireAt : null, abonnement: abonnement));
     }
 
     [HttpGet("api/superadmin/tenants/{tenantId:guid}/modules")]
@@ -74,12 +89,13 @@ public class ModulesController : ControllerBase
         return Ok(new { message = $"Modules de « {tenant.Nom} » mis à jour.", modules = (int)modules });
     }
 
-    private static object Dto(ModuleFinama m, bool sansEntreprise = false, bool abonnementPayant = true, DateTime? finEssai = null) => new
+    private static object Dto(ModuleFinama m, bool sansEntreprise = false, bool abonnementPayant = true, DateTime? finEssai = null, object? abonnement = null) => new
     {
         modules = (int)m,
         sansEntreprise,
         abonnementPayant,
         finEssai,
+        abonnement,
         comptabilite = m.HasFlag(ModuleFinama.Comptabilite),
         gestionCommerciale = m.HasFlag(ModuleFinama.GestionCommerciale),
         commerce = m.HasFlag(ModuleFinama.Commerce),

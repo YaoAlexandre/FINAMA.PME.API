@@ -745,6 +745,9 @@ Le support peut seulement prolonger un essai. Une formule payante s'active par u
 Cette entreprise a une formule payante : seul un super-administrateur peut modifier son abonnement. => This company has a paid plan: only a super administrator can change its subscription.
 Le support peut prolonger un essai de 90 jours au plus à la fois. => Support can extend a trial by 90 days at most at a time.
 Formule et date de fin mises à jour. => Plan and end date updated.
+Essai des fonctions payantes et délai de grâce mis à jour. => Paid-feature trial and grace period updated.
+Le délai de grâce doit être compris entre 0 et {0} jours. => The grace period must be between 0 and {0} days.
+Date de fin de l'essai des fonctions payantes invalide (aujourd'hui à un an au plus). => Invalid end date for the paid-feature trial (today up to one year at most).
 Paiement annulé. L'échéance de l'abonnement n'a pas été modifiée. => Payment cancelled. The subscription due date was not changed.
 E-mail de relance envoyé avec de nouveaux identifiants. => Follow-up email sent with new sign-in details.
 Statut de l'utilisateur mis à jour. => User status updated.

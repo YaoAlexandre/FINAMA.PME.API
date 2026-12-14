@@ -30,7 +30,8 @@ public record ValiderDemandeAccesRequest(
 public record TenantAdminDto(
     Guid Id, string Nom, string Email, string Pays,
     string Plan, DateTime? AbonnementExpireAt, bool EstActif, int NbUtilisateurs,
-    Guid? GroupeCle = null, int NbStructures = 1, List<string>? AutresStructures = null);
+    Guid? GroupeCle = null, int NbStructures = 1, List<string>? AutresStructures = null,
+    DateTime? EssaiProJusquau = null, int JoursGrace = AbonnementConstants.JoursGraceDefaut);
 
 public record UtilisateurAdminDto(
     Guid Id, Guid? TenantId, string Nom, string Prenom, string Email,
@@ -63,6 +64,9 @@ public record ActiverAbonnementRequest(
 
 /// <summary>Correction directe de la formule et de la date de fin (aucun paiement enregistré).</summary>
 public record ModifierEcheanceRequest(PlanAbonnement Plan, DateTime DateFin, bool AppliquerAuGroupe = false);
+
+/// <summary>Essai des fonctions payantes (date de fin, null = verrouillées) et délai de grâce après l'échéance.</summary>
+public record ModifierAccesAbonnementRequest(DateTime? EssaiProJusquau, int JoursGrace, bool AppliquerAuGroupe = false);
 
 public record PaiementAbonnementDto(
     Guid Id, Guid TenantId, string Entreprise, decimal Montant, string Devise, string Mode,

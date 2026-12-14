@@ -504,7 +504,7 @@ public class AuthService : IAuthService
             .ToListAsync();
 
         return comptes
-            .OrderByDescending(u => u.Tenant is { EstActif: true } t && !(t.AbonnementExpireAt < DateTime.UtcNow))
+            .OrderByDescending(u => u.Tenant is { EstActif: true } t && t.AccesOuvert(DateTime.UtcNow))
             .ThenByDescending(u => u.DerniereConnexionAt ?? DateTime.MinValue)
             .ThenBy(u => u.CreatedAt)
             .FirstOrDefault();
@@ -536,7 +536,7 @@ public class AuthService : IAuthService
             .OrderBy(u => u.Tenant!.Nom)
             .Select(u => new StructureDto(u.Tenant!.Id, u.Tenant.Nom, u.Tenant.Pays?.Nom ?? "", u.Role.ToString(),
                 u.Id == utilisateur.Id,
-                u.Tenant.EstActif && !(u.Tenant.AbonnementExpireAt < DateTime.UtcNow),
+                u.Tenant.EstActif && u.Tenant.AccesOuvert(DateTime.UtcNow),
                 u.Tenant.AbonnementExpireAt))
             .ToList();
     }
@@ -608,6 +608,8 @@ public class AuthService : IAuthService
             Plan = reference?.Plan ?? PlanAbonnement.Trial,
             AbonnementExpireAt = reference is null ? DateTime.UtcNow.AddDays(AbonnementConstants.DureeEssaiJours) : reference.AbonnementExpireAt,
             Modules = reference?.Modules ?? ModuleFinama.Tous,
+            EssaiProJusquau = reference?.EssaiProJusquau,
+            JoursGrace = reference?.JoursGrace ?? AbonnementConstants.JoursGraceDefaut,
             EstActif = true,
         };
         _db.Tenants.Add(tenant);
@@ -799,7 +801,8 @@ public class AuthService : IAuthService
         if (tenant is null || !tenant.EstActif)
             throw new UnauthorizedAccessException("Le compte de votre entreprise est désactivé ou suspendu.");
 
-        if (tenant.AbonnementExpireAt.HasValue && tenant.AbonnementExpireAt.Value < DateTime.UtcNow)
+        // Délai de grâce : l'accès reste ouvert quelques jours après l'échéance (bandeau rouge dans l'application)
+        if (!tenant.AccesOuvert(DateTime.UtcNow))
         {
             const string msg = "Votre abonnement Finama a expiré. Contactez votre administrateur.";
             if (pourRefresh) throw new UnauthorizedAccessException(msg);
