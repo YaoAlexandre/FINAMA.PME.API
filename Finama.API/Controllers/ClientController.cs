@@ -2,7 +2,9 @@ using Finama.API.Services;
 using Finama.Commerce.Core.DTOs;
 using Finama.Commerce.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
+using Finama.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Finama.API.Controllers;
 
@@ -14,9 +16,11 @@ public class ClientController : ControllerBase
     private readonly IClientService _clients;
     private readonly ILiaisonComptableService _liaison;
     private readonly ILogger<ClientController> _log;
+    private readonly AppDbContext _db;
 
-    public ClientController(IClientService clients, ILiaisonComptableService liaison, ILogger<ClientController> log)
+    public ClientController(IClientService clients, ILiaisonComptableService liaison, ILogger<ClientController> log, AppDbContext db)
     {
+        _db = db;
         _clients = clients;
         _liaison = liaison;
         _log = log;
@@ -31,6 +35,17 @@ public class ClientController : ControllerBase
     [HttpGet("livraisons")]
     public async Task<IActionResult> ToutesLivraisons([FromQuery] Guid? livreurId, [FromQuery] DateTime? du, [FromQuery] DateTime? au, CancellationToken ct)
         => Ok(await _clients.LivraisonsAsync(livreurId, du, au, ct));
+
+    /// <summary>Versements reçus des livreurs (livreurId facultatif ; du / au : jours inclus ; par défaut les 30 derniers jours).</summary>
+    [HttpGet("versements-livreurs")]
+    public async Task<IActionResult> VersementsLivreurs([FromQuery] Guid? livreurId, [FromQuery] DateTime? du, [FromQuery] DateTime? au, CancellationToken ct)
+    {
+        var liste = await _clients.VersementsLivreursAsync(livreurId, du, au, ct);
+        var ids = liste.Select(v => v.UtilisateurId).Distinct().ToList();
+        var noms = await _db.Utilisateurs.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => (u.Prenom + " " + u.Nom).Trim(), ct);
+        return Ok(liste.Select(v => v with { RecuPar = noms.GetValueOrDefault(v.UtilisateurId) }));
+    }
 
     /// <summary>Livraisons confiées à un livreur (du / au : jours inclus ; par défaut les 30 derniers jours).</summary>
     [HttpGet("{id:guid}/livraisons")]

@@ -37,6 +37,10 @@ public record CaisseDto(Guid Id, string Code, string Libelle, bool SessionOuvert
 public record ClotureAveugleLigneRequest(ModePaiement Mode, decimal MontantDeclare);
 public record ClotureAveugleRequest(Guid SessionCaisseId, List<ClotureAveugleLigneRequest> Lignes, string? Commentaire);
 /// <summary>Une vente confiée à un livreur : à qui livrer, où, et ce que le livreur doit encaisser.</summary>
+/// <summary>Versement d'un livreur (argent des livraisons rapporté au magasin). RecuPar : utilisateur qui l'a encaissé.</summary>
+public record VersementLivreurDto(Guid Id, Guid LivreurId, string LivreurNom, decimal Montant, ModePaiement Mode, string? Reference,
+                                  DateTime DateReglement, decimal SoldeApres, Guid UtilisateurId, string? RecuPar = null);
+
 public record LivraisonDto(Guid VenteId, string NumeroTicket, DateTime DateVente, StatutVente Statut,
                            string? ClientNom, string? ClientTelephone, string? LieuLivraison,
                            decimal TotalTTC, decimal FraisLivraison, decimal MontantLivreur,

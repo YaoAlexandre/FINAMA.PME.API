@@ -14,6 +14,7 @@ public interface IClientService
     Task<ClientDetailDto?> ObtenirAsync(Guid id, CancellationToken ct = default);
     /// <summary>Ventes confiées à un livreur (ou à tous si null) sur une période (par défaut : les 30 derniers jours).</summary>
     Task<List<LivraisonDto>> LivraisonsAsync(Guid? livreurId, DateTime? du, DateTime? au, CancellationToken ct = default);
+    Task<List<VersementLivreurDto>> VersementsLivreursAsync(Guid? livreurId, DateTime? du, DateTime? au, CancellationToken ct = default);
     Task<ClientDto> CreerAsync(SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> ModifierAsync(Guid id, SaveClientRequest request, CancellationToken ct = default);
     Task<ClientDto> DefinirActifAsync(Guid id, bool actif, CancellationToken ct = default);
@@ -83,6 +84,23 @@ public class ClientService : IClientService
             .ToListAsync(ct);
 
         return new ClientDetailDto(Vers(client), totalAchats, achats, fidelite, reglements);
+    }
+
+    public async Task<List<VersementLivreurDto>> VersementsLivreursAsync(Guid? livreurId, DateTime? du, DateTime? au, CancellationToken ct = default)
+    {
+        var fin = (au ?? DateTime.UtcNow).Date.AddDays(1);          // jour de fin inclus
+        var debut = (du ?? fin.AddDays(-30)).Date;
+        if (fin <= debut) throw new BusinessRuleException("La période choisie est invalide.");
+
+        return await (from r in _db.ReglementsCredit.AsNoTracking()
+                      join c in _db.Clients.AsNoTracking() on r.ClientId equals c.Id
+                      where r.Livraison && (livreurId == null || r.ClientId == livreurId)
+                            && r.DateReglement >= debut && r.DateReglement < fin
+                      orderby r.DateReglement descending
+                      select new VersementLivreurDto(r.Id, r.ClientId, c.Nom, r.Montant, r.Mode, r.Reference,
+                                                     r.DateReglement, r.SoldeApres, r.UtilisateurId, null))
+            .Take(1000)
+            .ToListAsync(ct);
     }
 
     public async Task<List<LivraisonDto>> LivraisonsAsync(Guid? livreurId, DateTime? du, DateTime? au, CancellationToken ct = default)
