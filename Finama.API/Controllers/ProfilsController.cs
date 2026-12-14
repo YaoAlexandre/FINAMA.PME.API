@@ -1,3 +1,4 @@
+using Finama.API.Localisation;
 using Finama.Core.Entities;
 using Finama.Core.Securite;
 using Finama.Core.Validation;
@@ -47,14 +48,14 @@ public class ProfilsController : ControllerBase
             .Where(g => g.ModuleAbonnement is null || modules.HasFlag(g.ModuleAbonnement.Value))
             .Select(g => new
             {
-                g.Module, g.Titre, g.Icone,
+                g.Module, Titre = Langue.T(g.Titre), g.Icone,
                 Permissions = PermissionsFinama.Toutes.Where(p => p.Module == g.Module)
-                    .Select(p => new { p.Code, p.Libelle, p.Description })
+                    .Select(p => new { p.Code, Libelle = Langue.T(p.Libelle), Description = Langue.T(p.Description) })
             });
 
         var predefinis = PermissionsFinama.Predefinis.Select(p => new
         {
-            Role = (int)p.Role, Code = p.Role.ToString(), p.Libelle, p.Description, p.Permissions
+            Role = (int)p.Role, Code = p.Role.ToString(), Libelle = Langue.T(p.Libelle), Description = Langue.T(p.Description), p.Permissions
         });
 
         return Ok(new { groupes, predefinis });

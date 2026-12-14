@@ -240,6 +240,7 @@ if (!app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PushO
 
 // ─── Pipeline HTTP ────────────────────────────────────────────────────────────
 app.UseForwardedHeaders();
+app.UseLangue();            // fr (défaut) ou en : messages JSON traduits à la sortie
 app.UseExceptionHandling();
 
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
