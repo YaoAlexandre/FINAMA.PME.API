@@ -114,6 +114,9 @@ public class RecusController : ControllerBase
             detailsClient = new[] { client.Adresse, client.Telephone is { Length: > 0 } tel ? $"Tél : {tel}" : null, client.Nif is { Length: > 0 } nif ? $"NIF : {nif}" : null }
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
 
+        var retoursSrc = horsFiltre ? _commerce.RetoursVente.IgnoreQueryFilters().Where(r => r.TenantId == v.TenantId && !r.IsDeleted) : _commerce.RetoursVente;
+        var retours = await retoursSrc.AsNoTracking().Include(r => r.Lignes).Where(r => r.VenteId == v.Id).OrderBy(r => r.DateRetour).ToListAsync(ct);
+
         var donnees = new RecuPdf.Donnees(
             t?.Nom ?? "", LogoNoirBlanc.Convertir(LogoHelper.Decoder(t?.LogoDataUrl)), t?.Adresse, t?.Telephone, t?.NumeroFiscal,
             magasin?.Nom ?? "", magasin?.Adresse, magasin?.Telephone, caisse ?? "Caisse",
@@ -128,7 +131,10 @@ public class RecusController : ControllerBase
             livreur, v.LieuLivraison, v.FraisLivraison,
             await _emecef.InfosAsync(v.Id, ct, horsFiltre) is { } e
                 ? new RecuPdf.Mecef(e.Statut == "Normalisee", e.Ifu, e.CodeMecef, e.QrCode, e.Compteurs, e.Nim, e.DateMecef, e.ModeTest)
-                : null);
+                : null,
+            retours.Select(r => new RecuPdf.RetourRecu(r.Numero, FuseauPays.VersLocal(r.DateRetour, t?.PaysIso),
+                r.Lignes.Select(l => new RecuPdf.Ligne(l.Libelle, l.Quantite, l.PrixUnitaireTTC, 0, l.MontantTTC)).ToList(),
+                r.TotalTTC, r.Mode == ModePaiement.Credit ? "déduit de la dette" : LibelleMode(r.Mode))).ToList());
 
         return RecuPdf.Generer(donnees);
     }

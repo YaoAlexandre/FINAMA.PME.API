@@ -390,7 +390,7 @@ public class SuperAdminService : ISuperAdminService
 
     public async Task<List<TenantAdminDto>> ObtenirTenantsAsync()
     {
-        return await _db.Tenants
+        var liste = await _db.Tenants
             .IgnoreQueryFilters()
             .Where(t => !t.IsDeleted)
             .OrderByDescending(t => t.AbonnementExpireAt)
@@ -403,8 +403,52 @@ public class SuperAdminService : ISuperAdminService
                 t.AbonnementExpireAt,
                 t.EstActif,
                 _db.Utilisateurs.IgnoreQueryFilters()
-                    .Count(u => u.TenantId == t.Id && !u.IsDeleted)))
+                    .Count(u => u.TenantId == t.Id && !u.IsDeleted),
+                null, 1, null))
             .ToListAsync();
+
+        // Groupes : structures d'un même gérant principal (comptes reliés), facturées ensemble
+        var groupes = await GroupesAsync();
+        var noms = liste.ToDictionary(t => t.Id, t => t.Nom);
+        return liste.Select(t =>
+        {
+            if (!groupes.TryGetValue(t.Id, out var g) || g.Structures.Count < 2) return t;
+            var autres = g.Structures.Where(id => id != t.Id && noms.ContainsKey(id)).Select(id => noms[id]).OrderBy(n => n).ToList();
+            return t with { GroupeCle = g.Cle, NbStructures = autres.Count + 1, AutresStructures = autres };
+        }).ToList();
+    }
+
+    private sealed record GroupeStructures(Guid Cle, HashSet<Guid> Structures);
+
+    /// <summary>
+    /// Groupe de chaque structure : gérant principal = son plus ancien administrateur actif ; le groupe réunit toutes
+    /// les structures où ce compte (comptes reliés par CompteId) est administrateur actif.
+    /// </summary>
+    private async Task<Dictionary<Guid, GroupeStructures>> GroupesAsync()
+    {
+        var admins = await _db.Utilisateurs.IgnoreQueryFilters()
+            .Where(u => u.TenantId != null && u.Role == RoleUtilisateur.AdminTenant && u.EstActif && !u.IsDeleted)
+            .Select(u => new { TenantId = u.TenantId!.Value, Cle = u.CompteId ?? u.Id, u.CreatedAt })
+            .ToListAsync();
+        var structuresParCle = admins.GroupBy(a => a.Cle).ToDictionary(g => g.Key, g => g.Select(a => a.TenantId).ToHashSet());
+        return admins.GroupBy(a => a.TenantId).ToDictionary(
+            g => g.Key,
+            g =>
+            {
+                var cle = g.OrderBy(a => a.CreatedAt).First().Cle;
+                return new GroupeStructures(cle, structuresParCle[cle]);
+            });
+    }
+
+    /// <summary>Structures facturées avec celle-ci (elle-même comprise), non supprimées.</summary>
+    private async Task<List<Tenant>> StructuresDuGroupeAsync(Tenant tenant)
+    {
+        var groupes = await GroupesAsync();
+        var ids = groupes.TryGetValue(tenant.Id, out var g) ? g.Structures : [tenant.Id];
+        ids.Add(tenant.Id);
+        var liste = await _db.Tenants.IgnoreQueryFilters().Where(t => ids.Contains(t.Id) && !t.IsDeleted).ToListAsync();
+        if (!liste.Contains(tenant)) liste.Add(tenant);
+        return liste.OrderBy(t => t.Id == tenant.Id ? 0 : 1).ThenBy(t => t.Nom).ToList();
     }
 
     public async Task ChangerStatutTenantAsync(Guid tenantId, bool actif)
@@ -490,14 +534,20 @@ public class SuperAdminService : ISuperAdminService
         var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId)
             ?? throw new KeyNotFoundException("Entreprise introuvable.");
 
-        // Prolonge à partir de l'échéance actuelle si elle est encore dans le futur
-        var depart = tenant.AbonnementExpireAt.HasValue && tenant.AbonnementExpireAt.Value > DateTime.UtcNow
-            ? tenant.AbonnementExpireAt.Value
-            : DateTime.UtcNow;
+        // Groupe : toutes les structures du gérant reçoivent la même formule et la même échéance (un seul paiement)
+        var structures = request.AppliquerAuGroupe ? await StructuresDuGroupeAsync(tenant) : new List<Tenant> { tenant };
 
-        tenant.Plan = request.Plan;
-        tenant.AbonnementExpireAt = depart.AddDays(request.DureeJours);
-        tenant.EstActif = true;
+        // Prolonge à partir de l'échéance actuelle si elle est encore dans le futur (la plus lointaine du groupe)
+        var depart = structures.Where(t => t.AbonnementExpireAt > DateTime.UtcNow).Select(t => t.AbonnementExpireAt!.Value)
+            .DefaultIfEmpty(DateTime.UtcNow).Max();
+
+        foreach (var t in structures)
+        {
+            t.Plan = request.Plan;
+            t.AbonnementExpireAt = depart.AddDays(request.DureeJours);
+            t.EstActif = true;
+        }
+        var noteGroupe = structures.Count > 1 ? $"Groupe de {structures.Count} structures : {string.Join(", ", structures.Select(t => t.Nom))}" : null;
 
         PaiementAbonnement? paiement = null;
         if (request.Montant is > 0)
@@ -509,7 +559,7 @@ public class SuperAdminService : ISuperAdminService
                 Devise = string.IsNullOrWhiteSpace(tenant.DeviseBase) ? "XOF" : tenant.DeviseBase,
                 Mode = request.Mode ?? ModePaiementAbonnement.MobileMoney,
                 Reference = string.IsNullOrWhiteSpace(request.Reference) ? null : request.Reference.Trim(),
-                Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+                Note = string.Join(" · ", new[] { request.Note?.Trim(), noteGroupe }.Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } note ? note : null,
                 Plan = request.Plan,
                 DureeJours = request.DureeJours,
                 DatePaiement = DateTime.UtcNow,
@@ -525,6 +575,7 @@ public class SuperAdminService : ISuperAdminService
 
         await _journal.NoterAsync("Abonnement activé", tenant.Nom, tenant.Id,
             $"{request.Plan}, {request.DureeJours} jours, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}" +
+            (noteGroupe is null ? "" : $" · {noteGroupe}") +
             (paiement is null ? " · sans paiement"
                 : $" · paiement {paiement.Montant.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))} {(paiement.Devise == "XOF" ? "FCFA" : paiement.Devise)} ({LibelleMode(paiement.Mode)})"));
 
@@ -545,14 +596,19 @@ public class SuperAdminService : ISuperAdminService
             throw new InvalidOperationException("Date de fin invalide.");
 
         var avant = $"{tenant.Plan}, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}";
-        tenant.Plan = request.Plan;
-        // Fin de journée : l'accès reste ouvert toute la journée choisie
-        tenant.AbonnementExpireAt = DateTime.SpecifyKind(request.DateFin.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc);
-        tenant.UpdatedAt = DateTime.UtcNow;
+        var structures = request.AppliquerAuGroupe ? await StructuresDuGroupeAsync(tenant) : new List<Tenant> { tenant };
+        foreach (var t in structures)
+        {
+            t.Plan = request.Plan;
+            // Fin de journée : l'accès reste ouvert toute la journée choisie
+            t.AbonnementExpireAt = DateTime.SpecifyKind(request.DateFin.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc);
+            t.UpdatedAt = DateTime.UtcNow;
+        }
         await _db.SaveChangesAsync();
 
         await _journal.NoterAsync("Échéance modifiée", tenant.Nom, tenant.Id,
-            $"{avant} → {tenant.Plan}, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}");
+            $"{avant} → {tenant.Plan}, jusqu'au {tenant.AbonnementExpireAt:dd/MM/yyyy}" +
+            (structures.Count > 1 ? $" · groupe de {structures.Count} structures : {string.Join(", ", structures.Select(s => s.Nom))}" : ""));
     }
 
     // ===== Paiements d'abonnement =====

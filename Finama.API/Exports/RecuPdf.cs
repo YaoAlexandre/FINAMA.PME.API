@@ -17,7 +17,10 @@ public static class RecuPdf
         string? Entete = null, string? Pied = null, bool MentionFacture = true,
         IReadOnlyList<string>? ClientDetails = null, string? Note = null,
         string? Livreur = null, string? LieuLivraison = null, decimal FraisLivraison = 0,
-        Mecef? Emecef = null);
+        Mecef? Emecef = null, IReadOnlyList<RetourRecu>? Retours = null);
+
+    /// <summary>Retour d'articles fait après la vente : imprimé sous le règlement, avec le total après retours.</summary>
+    public sealed record RetourRecu(string Numero, DateTime Date, IReadOnlyList<Ligne> Lignes, decimal Montant, string Mode);
 
     /// <summary>Éléments de sécurité e-MECeF (Bénin). Statut « Normalisee » ou ticket en attente de normalisation.</summary>
     public sealed record Mecef(bool Normalisee, string? Ifu, string? CodeMecef, string? QrCode, string? Compteurs, string? Nim, string? DateMecef, bool ModeTest);
@@ -124,6 +127,24 @@ public static class RecuPdf
                     Total($"{p.Mode}{(string.IsNullOrWhiteSpace(p.Reference) ? "" : $" ({p.Reference})")}", M(montant, d.Devise));
                 }
                 if (d.Rendu > 0) Total("Rendu monnaie", M(d.Rendu, d.Devise));
+
+                if (d.Retours is { Count: > 0 } retours)
+                {
+                    c.Item().PaddingVertical(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Medium);
+                    c.Item().Text("RETOURS").Bold().FontSize(7.5f);
+                    foreach (var r in retours)
+                    {
+                        c.Item().Text($"{r.Numero} du {r.Date:dd/MM/yyyy HH:mm}").FontSize(7).SemiBold();
+                        foreach (var l in r.Lignes)
+                            c.Item().Row(x =>
+                            {
+                                x.RelativeItem().Text($"{l.Quantite.ToString("0.###", Fr)} x {l.Libelle}").FontSize(7);
+                                x.ConstantItem(26, Unit.Millimetre).AlignRight().Text("-" + M(l.Montant, d.Devise)).FontSize(7);
+                            });
+                        c.Item().Text($"Remboursé : {r.Mode}").FontSize(7).Italic();
+                    }
+                    Total("TOTAL APRÈS RETOURS", M(d.TotalTTC - retours.Sum(r => r.Montant), d.Devise), gras: true);
+                }
 
                 if (d.Emecef is { } e)
                 {

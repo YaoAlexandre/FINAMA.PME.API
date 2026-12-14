@@ -29,7 +29,8 @@ public record ValiderDemandeAccesRequest(
 
 public record TenantAdminDto(
     Guid Id, string Nom, string Email, string Pays,
-    string Plan, DateTime? AbonnementExpireAt, bool EstActif, int NbUtilisateurs);
+    string Plan, DateTime? AbonnementExpireAt, bool EstActif, int NbUtilisateurs,
+    Guid? GroupeCle = null, int NbStructures = 1, List<string>? AutresStructures = null);
 
 public record UtilisateurAdminDto(
     Guid Id, Guid? TenantId, string Nom, string Prenom, string Email,
@@ -57,10 +58,11 @@ public record ActiviteClientDto(
 /// </summary>
 public record ActiverAbonnementRequest(
     PlanAbonnement Plan, int DureeJours,
-    decimal? Montant = null, ModePaiementAbonnement? Mode = null, string? Reference = null, string? Note = null);
+    decimal? Montant = null, ModePaiementAbonnement? Mode = null, string? Reference = null, string? Note = null,
+    bool AppliquerAuGroupe = false);
 
 /// <summary>Correction directe de la formule et de la date de fin (aucun paiement enregistré).</summary>
-public record ModifierEcheanceRequest(PlanAbonnement Plan, DateTime DateFin);
+public record ModifierEcheanceRequest(PlanAbonnement Plan, DateTime DateFin, bool AppliquerAuGroupe = false);
 
 public record PaiementAbonnementDto(
     Guid Id, Guid TenantId, string Entreprise, decimal Montant, string Devise, string Mode,

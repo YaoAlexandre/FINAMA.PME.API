@@ -66,6 +66,7 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     public DbSet<CommandeLigne> CommandeLignes => Set<CommandeLigne>();
     public DbSet<NormalisationEmecef> NormalisationsEmecef => Set<NormalisationEmecef>();
     public DbSet<TransfertStructure> TransfertsStructures => Set<TransfertStructure>();
+    public DbSet<RetourVente> RetoursVente => Set<RetourVente>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

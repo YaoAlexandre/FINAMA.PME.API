@@ -25,6 +25,7 @@ public static class CommerceDependencyInjection
         // Enregistrement des Services Métiers
         services.AddScoped<IStockService, StockService>();
         services.AddScoped<IPosService, PosService>();
+        services.AddScoped<IRetoursVenteService, RetoursVenteService>();
         services.AddScoped<IMagasinService, MagasinService>();
         services.AddScoped<ICurrentUser, CurrentUserService>();
         services.AddScoped<IClientService, ClientService>();

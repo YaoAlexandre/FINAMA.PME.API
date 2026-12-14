@@ -153,6 +153,9 @@ public class ParametresCommerce : TenantEntity
     [System.ComponentModel.DataAnnotations.MaxLength(300)]
     public string? RecuPied { get; set; }                  // message de bas de ticket (null = « Merci de votre visite ! »)
     public bool RecuAfficherQr { get; set; } = true;
+    /// <summary>Lien ouvert par le QR code du ticket (site web, boutique en ligne) ; vide : le QR contient les infos du ticket.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(300)]
+    public string? RecuQrLien { get; set; }
     public bool RecuMentionFacture { get; set; } = true;   // « Ce ticket ne tient pas lieu de facture »
     public bool RecuInfosClient { get; set; } = true;      // adresse, téléphone et NIF du client sous son nom
 
@@ -192,4 +195,42 @@ public class SortieCaisse : TenantEntity
     public string Source { get; set; } = "DEPENSE";     // origine : DEPENSE (paiement d'un bon de dépense)
     public Guid? SourceId { get; set; }                  // ex. Id du paiement de la dépense
     public string SaisiParNom { get; set; } = "";
+}
+
+/// <summary>
+/// Retour d'articles sur un ticket (une partie ou tout), possible même après la clôture de la caisse.
+/// Le ticket reste tel quel : le retour le complète (stock réintégré, client remboursé ou sa dette diminuée).
+/// </summary>
+public class RetourVente : TenantEntity
+{
+    public Guid VenteId { get; set; }
+    public string Numero { get; set; } = "";              // R-2026-000001
+    public DateTime DateRetour { get; set; }
+    public Guid MagasinId { get; set; }
+    public Guid? ClientId { get; set; }
+    public string Motif { get; set; } = "";
+    /// <summary>Remboursement : Espèces, Carte, Mobile Money, ou Crédit (= dette du client ou du livreur diminuée).</summary>
+    public ModePaiement Mode { get; set; }
+    public decimal TotalHT { get; set; }
+    public decimal TotalTVA { get; set; }
+    public decimal TotalTTC { get; set; }
+    /// <summary>Session de caisse d'où sont sorties les espèces remboursées (null si remboursé hors caisse).</summary>
+    public Guid? SessionCaisseId { get; set; }
+    public Guid SaisiParId { get; set; }
+    public string SaisiParNom { get; set; } = "";
+    public Guid AutoriseParId { get; set; }
+    public List<RetourVenteLigne> Lignes { get; set; } = [];
+}
+
+public class RetourVenteLigne : TenantEntity
+{
+    public Guid RetourVenteId { get; set; }
+    public Guid VenteLigneId { get; set; }
+    public Guid ProduitId { get; set; }
+    public string Libelle { get; set; } = "";
+    public decimal Quantite { get; set; }
+    public decimal PrixUnitaireTTC { get; set; }          // prix payé, remise déduite
+    public decimal MontantHT { get; set; }
+    public decimal MontantTVA { get; set; }
+    public decimal MontantTTC { get; set; }
 }

@@ -582,6 +582,15 @@ public class AuthService : IAuthService
         if (await _db.Tenants.IgnoreQueryFilters().AnyAsync(t => t.SlugUnique == slug))
             slug = $"{slug}-{Guid.NewGuid().ToString()[..4]}";
 
+        // Abonnement du groupe : un seul essai gratuit par client et une échéance commune.
+        // La nouvelle structure reprend la formule, l'échéance et les modules de la structure de référence
+        // (abonnement payant d'abord, puis échéance la plus lointaine). Essai en cours : elle suit cet essai.
+        var reference = comptes.Select(c => c.Tenant).Append(utilisateur.Tenant)
+            .Where(t => t is not null && !t.IsDeleted && t.EstActif).Select(t => t!)
+            .OrderByDescending(t => t.Plan != PlanAbonnement.Trial)
+            .ThenByDescending(t => t.AbonnementExpireAt ?? DateTime.MaxValue)
+            .FirstOrDefault();
+
         var tenantId = Guid.NewGuid();
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
@@ -596,8 +605,9 @@ public class AuthService : IAuthService
             DeviseBase = pays.DeviseCode,
             TauxTVA = pays.TauxTVAStandard,
             PlanComptableCode = "OHADA",
-            Plan = PlanAbonnement.Trial,
-            AbonnementExpireAt = DateTime.UtcNow.AddDays(AbonnementConstants.DureeEssaiJours),
+            Plan = reference?.Plan ?? PlanAbonnement.Trial,
+            AbonnementExpireAt = reference is null ? DateTime.UtcNow.AddDays(AbonnementConstants.DureeEssaiJours) : reference.AbonnementExpireAt,
+            Modules = reference?.Modules ?? ModuleFinama.Tous,
             EstActif = true,
         };
         _db.Tenants.Add(tenant);

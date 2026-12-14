@@ -16,6 +16,7 @@ public interface ILiaisonComptableService
     Task<ResultatLiaison> ComptabiliserReglementAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserCaisseAsync(Guid sessionId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserReglementCreditAsync(Guid reglementId, Guid utilisateurId, CancellationToken ct = default);
+    Task<ResultatLiaison> ComptabiliserRetourAsync(Guid retourId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ComptabiliserPaiementDepenseAsync(Guid paiementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatLiaison> ExtournerPaiementDepenseAsync(Guid paiementId, Guid utilisateurId, CancellationToken ct = default);
     Task<ResultatRattrapage> RattraperAsync(Guid tenantId, Guid utilisateurId, DateTime? depuis, CancellationToken ct = default);
@@ -232,6 +233,37 @@ public class LiaisonComptableService : ILiaisonComptableService
         return new(true, $"Écriture {reference} passée.", reference);
     }
 
+    // ───────────────────────────── Retour d'articles en caisse ─────────────────────────────
+
+    /// <summary>
+    /// Retour d'articles sur un ticket : ventes (HT) et TVA collectée au débit / trésorerie remboursée
+    /// (caisse, banque, Mobile Money) ou clients caisse (dette diminuée) au crédit.
+    /// </summary>
+    public async Task<ResultatLiaison> ComptabiliserRetourAsync(Guid retourId, Guid utilisateurId, CancellationToken ct = default)
+    {
+        var r = await _commerce.RetoursVente.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(x => x.Id == retourId, ct);
+        if (r?.TenantId is not { } tenantId) return new(false, "Retour introuvable.");
+        var p = await ParametresAsync(tenantId, ct);
+        if (!p.LiaisonActive) return new(false, "Liaison comptable désactivée.");
+        if (await DejaFaitAsync(tenantId, "RETOUR_CAISSE", r.Id, ct)) return new(false, "Retour déjà comptabilisé.");
+
+        var ticket = await _commerce.Ventes.IgnoreQueryFilters().AsNoTracking().Where(v => v.Id == r.VenteId).Select(v => v.NumeroTicket).FirstOrDefaultAsync(ct) ?? "";
+        var (numero, role, journal) = r.Mode switch
+        {
+            ModePaiement.Especes => (p.CompteCaisse, "Caisse", "CA"),
+            ModePaiement.MobileMoney => (p.CompteMobileMoney, "Mobile Money", "BQ"),
+            ModePaiement.Carte => (p.CompteBanque, "Banque", "BQ"),
+            _ => (p.CompteClientsCaisse, "Clients caisse", "CA")
+        };
+        var libelle = $"Retour {r.Numero} — ticket {ticket}";
+        var lignes = new List<Ligne> { new(await CompteAsync(tenantId, p.CompteVentes, "Ventes", ct), null, libelle, Math.Round(r.TotalHT, 2), 0) };
+        if (r.TotalTVA != 0) lignes.Add(new(await CompteAsync(tenantId, p.CompteTvaCollectee, "TVA collectée", ct), null, $"TVA {libelle}", Math.Round(r.TotalTVA, 2), 0));
+        lignes.Add(new(await CompteAsync(tenantId, numero, role, ct), null, libelle, 0, Math.Round(r.TotalTTC, 2)));
+
+        var reference = await EnregistrerAsync(tenantId, r.DateRetour, journal, libelle, lignes, null, "RETOUR_CAISSE", r.Id, utilisateurId, p.ValiderAutomatiquement, ct);
+        return new(true, $"Écriture {reference} passée.", reference);
+    }
+
     // ───────────────────────────── Paiement de dépense ─────────────────────────────
 
     /// <summary>
@@ -347,6 +379,15 @@ public class LiaisonComptableService : ILiaisonComptableService
         foreach (var id in sessions.Where(s => !dejaCaisse.Contains(s)))
             try { if ((await ComptabiliserCaisseAsync(id, utilisateurId, ct)).Comptabilise) nbC++; }
             catch (Exception ex) { erreurs.Add($"Caisse : {ex.Message}"); _db.ChangeTracker.Clear(); }
+
+        // Retours d'articles en caisse : comptés avec les caisses
+        var dejaRetour = await faites.Where(x => x.Source == "RETOUR_CAISSE").Select(x => x.SourceId).ToListAsync(ct);
+        var retours = await _commerce.RetoursVente.IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId && !r.IsDeleted && (depuis == null || r.DateRetour >= depuis))
+            .OrderBy(r => r.DateRetour).Select(r => r.Id).ToListAsync(ct);
+        foreach (var id in retours.Where(x => !dejaRetour.Contains(x)))
+            try { if ((await ComptabiliserRetourAsync(id, utilisateurId, ct)).Comptabilise) nbC++; }
+            catch (Exception ex) { erreurs.Add($"Retour caisse : {ex.Message}"); _db.ChangeTracker.Clear(); }
 
         return new(nbF, nbR, nbC, erreurs);
     }

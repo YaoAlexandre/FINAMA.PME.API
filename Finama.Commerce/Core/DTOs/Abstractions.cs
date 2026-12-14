@@ -46,6 +46,7 @@ public interface ICommerceDbContext
     DbSet<CommandeLigne> CommandeLignes { get; }
     DbSet<NormalisationEmecef> NormalisationsEmecef { get; }
     DbSet<TransfertStructure> TransfertsStructures { get; }
+    DbSet<RetourVente> RetoursVente { get; }
 }
 
 /// <summary>Journal d'audit sécurité. Module 6 : implémentation append-only sur une connexion distincte (survit aux rollbacks).</summary>

@@ -609,6 +609,9 @@ public class PosService : IPosService
             if (vente.Statut == StatutVente.Annulee)
                 throw new BusinessRuleException($"Le ticket {vente.NumeroTicket} est déjà annulé.");
 
+            if (await _db.RetoursVente.AnyAsync(r => r.VenteId == vente.Id, ct))
+                throw new BusinessRuleException($"Le ticket {vente.NumeroTicket} a déjà un retour d'articles : faites un retour pour le reste au lieu d'annuler.");
+
             var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Id == vente.SessionCaisseId, ct)
                 ?? throw new NotFoundException("Session de caisse introuvable.");
             if (session.Statut != StatutSession.Ouverte)

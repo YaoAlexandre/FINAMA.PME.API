@@ -155,12 +155,26 @@ public class JournalVentesService : IJournalVentesService
         var coutTotal = articles.Sum(a => a.Cout);
         var totalHT = validees.Sum(v => v.TotalHT);
 
+        // ── Retours d'articles faits ce jour (le ticket peut être plus ancien) ──
+        var retours = await (from r in _db.RetoursVente.AsNoTracking().Include(x => x.Lignes)
+                             join v in _db.Ventes on r.VenteId equals v.Id
+                             where r.MagasinId == magasin.Id && r.DateRetour >= debut && r.DateRetour < fin
+                             orderby r.DateRetour
+                             select new { r, v.NumeroTicket }).ToListAsync(ct);
+        var idsClientsRetour = retours.Where(x => x.r.ClientId.HasValue).Select(x => x.r.ClientId!.Value).Except(clients.Keys).ToList();
+        var nomsRetour = await _db.Clients.AsNoTracking().Where(c => idsClientsRetour.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Nom, ct);
+        var retoursDto = retours.Select(x => new RetourJourDto(
+            x.r.VenteId, x.r.Numero, x.NumeroTicket, x.r.DateRetour,
+            x.r.ClientId is { } rc ? (clients.TryGetValue(rc, out var c1) ? c1.Nom : nomsRetour.GetValueOrDefault(rc)) : null,
+            x.r.TotalTTC, x.r.Mode, x.r.Motif, x.r.SaisiParNom,
+            x.r.Lignes.Select(l => new TicketLigneJourDto(l.Libelle, l.Quantite, l.PrixUnitaireTTC, 0, l.MontantTTC)).ToList())).ToList();
+
         return new JournalJourDto(
             date, magasin.Id, magasin.Nom,
             validees.Count, ventes.Count - validees.Count,
             validees.Sum(v => v.TotalTTC), totalHT, validees.Sum(v => v.TotalTVA), validees.Sum(v => v.TotalRemise),
             coutTotal, Math.Round(totalHT - coutTotal, 2),
-            encaissements, sessionsDto, tickets, articles, credits);
+            encaissements, sessionsDto, tickets, articles, credits, retoursDto);
     }
 
     private async Task<Magasin> ResoudreMagasinAsync(Guid? magasinId, CancellationToken ct)

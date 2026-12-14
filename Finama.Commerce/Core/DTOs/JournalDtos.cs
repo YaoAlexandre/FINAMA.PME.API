@@ -19,7 +19,12 @@ public record JournalJourDto(
     IReadOnlyList<SessionJourDto> Sessions,
     IReadOnlyList<TicketJourDto> Tickets,
     IReadOnlyList<ArticleVenduDto> Articles,
-    IReadOnlyList<CreditJourDto> Credits);
+    IReadOnlyList<CreditJourDto> Credits,
+    IReadOnlyList<RetourJourDto>? Retours = null);
+
+/// <summary>Retour d'articles fait ce jour-là (sur un ticket du jour ou plus ancien).</summary>
+public record RetourJourDto(Guid VenteId, string Numero, string NumeroTicket, DateTime Date, string? Client, decimal Montant, ModePaiement Mode, string Motif, string SaisiPar,
+    IReadOnlyList<TicketLigneJourDto> Lignes);
 
 public record EncaissementModeDto(ModePaiement Mode, decimal Montant, int NbOperations);
 

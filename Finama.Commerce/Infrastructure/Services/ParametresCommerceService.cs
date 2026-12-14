@@ -214,6 +214,7 @@ public class ParametresCommerceService : IParametresCommerceService
         p.RecuEntete = Texte(dto.Entete, "En-tête");
         p.RecuPied = Texte(dto.Pied, "Message de bas de ticket");
         p.RecuAfficherQr = dto.AfficherQr;
+        p.RecuQrLien = LienQr(dto.QrLien);
         p.RecuMentionFacture = dto.MentionFacture;
         p.RecuInfosClient = dto.InfosClient;
 
@@ -224,7 +225,20 @@ public class ParametresCommerceService : IParametresCommerceService
     private static ParametresRecuDto VersRecu(ParametresCommerce p) => new(
         p.RecuLargeurMm is 58 ? 58 : 80, Math.Clamp(p.RecuTailleTexte, 0, 2), p.RecuEntete, p.RecuPied,
         p.RecuAfficherQr, p.RecuMentionFacture, p.RecuInfosClient,
-        p.RecuTailleLogoMm is 20 or 30 or 40 or 50 ? p.RecuTailleLogoMm : 30);
+        p.RecuTailleLogoMm is 20 or 30 or 40 or 50 ? p.RecuTailleLogoMm : 30, p.RecuQrLien);
+
+    /// <summary>Lien du QR code : adresse web complète (https:// ajouté si absent), 300 caractères au plus.</summary>
+    private static string? LienQr(string? saisie)
+    {
+        var t = (saisie ?? "").Trim();
+        if (t.Length == 0) return null;
+        if (!t.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            t = "https://" + t;
+        if (t.Length > 300) throw new BusinessRuleException("Lien du QR code : 300 caractères au maximum.");
+        if (!Uri.TryCreate(t, UriKind.Absolute, out var uri) || !uri.Host.Contains('.') || t.Any(char.IsWhiteSpace))
+            throw new BusinessRuleException("Lien du QR code invalide. Exemple : https://www.monsite.com");
+        return t;
+    }
 
     private async Task<ParametresCommerce> ChargerOuCreerAsync(CancellationToken ct)
     {
