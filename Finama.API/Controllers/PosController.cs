@@ -16,13 +16,16 @@ public class PosController : ControllerBase
     private readonly ILiaisonComptableService _liaison;
     private readonly ILogger<PosController> _log;
     private readonly IAutorisationRemiseService _remises;
+    private readonly Finama.API.Emecef.EmecefService _emecef;
 
-    public PosController(IPosService posService, ILiaisonComptableService liaison, ILogger<PosController> log, IAutorisationRemiseService remises)
+    public PosController(IPosService posService, ILiaisonComptableService liaison, ILogger<PosController> log, IAutorisationRemiseService remises,
+                         Finama.API.Emecef.EmecefService emecef)
     {
         _posService = posService;
         _liaison = liaison;
         _log = log;
         _remises = remises;
+        _emecef = emecef;
     }
 
     /// <summary>Caisses d'un point de vente (crée « Caisse 1 » au premier accès).</summary>
@@ -47,7 +50,10 @@ public class PosController : ControllerBase
     {
         var remiseAutoriseePar = await _remises.AutoriseParAsync(User, request, ct);
         var options = remiseAutoriseePar is null ? null : new OptionsVente(false, null, null, remiseAutoriseePar);
-        return Ok(await _posService.CreerVenteAsync(request, ct, options));
+        var ticket = await _posService.CreerVenteAsync(request, ct, options);
+        // e-MECeF (Bénin) : la vente est déjà enregistrée ; la normalisation va au bout même si la caisse coupe
+        var emecef = await _emecef.NormaliserVenteAsync(ticket.Id, CancellationToken.None);
+        return Ok(emecef is null ? ticket : ticket with { Emecef = emecef });
     }
 
     /// <summary>Le gérant valide sur la caisse une remise au-delà du seuil : jeton valable pour ce ticket seulement.</summary>

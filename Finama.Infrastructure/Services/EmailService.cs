@@ -67,16 +67,33 @@ public class EmailService : IEmailService
         var json = JsonSerializer.Serialize(emailData, jsonOptions);
         var content = new StringContent(json, Encoding.UTF8, "application/json");
 
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            SuiviEmails.Echec("Clé Resend absente de la configuration du serveur (.env : Resend__ApiKey).");
+            throw new InvalidOperationException("Clé Resend absente : e-mail non envoyé.");
+        }
+
         Console.WriteLine($"[RESEND API] Envoi d'un e-mail à {toEmail} (Sujet : {subject})...");
-        var response = await client.PostAsync("https://api.resend.com/emails", content);
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.PostAsync("https://api.resend.com/emails", content);
+        }
+        catch (Exception ex)
+        {
+            SuiviEmails.Echec($"Resend injoignable depuis le serveur ({ex.GetType().Name}).");
+            throw;
+        }
 
         if (response.IsSuccessStatusCode)
         {
+            SuiviEmails.Succes();
             Console.WriteLine("[RESEND API] E-mail envoyé avec succès !");
         }
         else
         {
             var errorDetails = await response.Content.ReadAsStringAsync();
+            SuiviEmails.Echec(SuiviEmails.Expliquer((int)response.StatusCode, errorDetails));
             Console.WriteLine($"[RESEND API ERROR] : {errorDetails}");
             throw new HttpRequestException($"Erreur lors de l'envoi de l'e-mail via Resend: {errorDetails}");
         }

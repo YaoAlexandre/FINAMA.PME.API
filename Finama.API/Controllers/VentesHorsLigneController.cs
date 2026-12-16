@@ -28,9 +28,10 @@ public partial class VentesHorsLigneController : ControllerBase
     private readonly IPushService _push;
     private readonly IPermissionsService _permissions;
     private readonly ITenantContext _tenant;
+    private readonly Finama.API.Emecef.EmecefService _emecef;
 
     public VentesHorsLigneController(IPosService pos, ICommerceDbContext commerce, AppDbContext db,
-        IPushService push, IPermissionsService permissions, ITenantContext tenant)
+        IPushService push, IPermissionsService permissions, ITenantContext tenant, Finama.API.Emecef.EmecefService emecef)
     {
         _pos = pos;
         _commerce = commerce;
@@ -38,6 +39,7 @@ public partial class VentesHorsLigneController : ControllerBase
         _push = push;
         _permissions = permissions;
         _tenant = tenant;
+        _emecef = emecef;
     }
 
     [GeneratedRegex(@"^HL-[A-Z0-9]{1,10}-\d{6}-\d{1,6}$")]
@@ -51,6 +53,7 @@ public partial class VentesHorsLigneController : ControllerBase
             return BadRequest(new { message = "Numéro de ticket hors connexion invalide." });
 
         var ticket = await _pos.CreerVenteAsync(r.Vente, ct, new OptionsVente(true, r.DateVenteLocale, r.NumeroHorsLigne));
+        await _emecef.NormaliserVenteAsync(ticket.Id, CancellationToken.None);   // e-MECeF : ticket provisoire normalisé à la synchronisation
 
         // Articles passés en stock négatif à cause de ventes faites sans réseau : le gérant est prévenu
         var ids = r.Vente.Lignes.Select(l => l.ProduitId).Distinct().ToList();

@@ -29,6 +29,7 @@ public interface ICommerceDbContext
     DbSet<Caisse> Caisses { get; }
     DbSet<SessionCaisse> Sessions { get; }
     DbSet<ClotureCaisse> Clotures { get; }
+    DbSet<SortieCaisse> SortiesCaisse { get; }
     DbSet<Vente> Ventes { get; }
     DbSet<VenteLigne> VenteLignes { get; }
     DbSet<Paiement> Paiements { get; }
@@ -43,6 +44,9 @@ public interface ICommerceDbContext
     DbSet<ReglementCredit> ReglementsCredit { get; }
     DbSet<Commande> Commandes { get; }
     DbSet<CommandeLigne> CommandeLignes { get; }
+    DbSet<NormalisationEmecef> NormalisationsEmecef { get; }
+    DbSet<TransfertStructure> TransfertsStructures { get; }
+    DbSet<RetourVente> RetoursVente { get; }
 }
 
 /// <summary>Journal d'audit sécurité. Module 6 : implémentation append-only sur une connexion distincte (survit aux rollbacks).</summary>

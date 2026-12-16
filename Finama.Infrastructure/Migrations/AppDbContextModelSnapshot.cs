@@ -163,6 +163,46 @@ namespace Finama.Infrastructure.Migrations
                     b.ToTable("AppareilsConfiance", (string)null);
                 });
 
+            modelBuilder.Entity("Finama.Core.Entities.CategorieDepense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("BudgetMensuel")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CompteCharge")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Nom")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Nom")
+                        .IsUnique()
+                        .HasFilter("[TenantId] IS NOT NULL AND [IsDeleted] = 0");
+
+                    b.ToTable("CategoriesDepense", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Core.Entities.ClasseComptable", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -308,6 +348,180 @@ namespace Finama.Infrastructure.Migrations
                     b.ToTable("DemandesAcces");
                 });
 
+            modelBuilder.Entity("Finama.Core.Entities.Depense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Beneficiaire")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Categorie")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("CommentaireDecision")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DateBesoin")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DateDecision")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DateDemande")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DecideurId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DecideurNom")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("DemandeurId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DemandeurNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("MontantAutorise")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MontantEstime")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("MontantPaye")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Numero")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Objet")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid?>("RecurrenteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Statut")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecurrenteId");
+
+                    b.HasIndex("TenantId", "Numero")
+                        .IsUnique()
+                        .HasFilter("[TenantId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Statut", "DateDemande");
+
+                    b.ToTable("Depenses", (string)null);
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.DepenseRecurrente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Beneficiaire")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Categorie")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DemandeurId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DemandeurNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime?>("DerniereCreation")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Frequence")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Jour")
+                        .HasColumnType("int");
+
+                    b.Property<int>("JoursAvance")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Montant")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("NbCreees")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Objet")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("ProchaineEcheance")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Active", "ProchaineEcheance");
+
+                    b.ToTable("DepensesRecurrentes", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Core.Entities.Devis", b =>
                 {
                     b.Property<Guid>("Id")
@@ -447,7 +661,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("11111111-1111-1111-1111-111111111111"),
                             Code = "USD",
-                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 368, DateTimeKind.Utc).AddTicks(3337),
+                            CreatedAt = new DateTime(2026, 12, 14, 22, 9, 9, 511, DateTimeKind.Utc).AddTicks(2835),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -459,7 +673,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("22222222-2222-2222-2222-222222222222"),
                             Code = "XOF",
-                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8030),
+                            CreatedAt = new DateTime(2026, 12, 14, 22, 9, 9, 539, DateTimeKind.Utc).AddTicks(3202),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -471,7 +685,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("33333333-3333-3333-3333-333333333333"),
                             Code = "EUR",
-                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8172),
+                            CreatedAt = new DateTime(2026, 12, 14, 22, 9, 9, 539, DateTimeKind.Utc).AddTicks(3436),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -483,7 +697,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("44444444-4444-4444-4444-444444444444"),
                             Code = "GHS",
-                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8188),
+                            CreatedAt = new DateTime(2026, 12, 14, 22, 9, 9, 539, DateTimeKind.Utc).AddTicks(3455),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -495,7 +709,7 @@ namespace Finama.Infrastructure.Migrations
                         {
                             Id = new Guid("55555555-5555-5555-5555-555555555555"),
                             Code = "NGN",
-                            CreatedAt = new DateTime(2026, 12, 4, 19, 4, 19, 393, DateTimeKind.Utc).AddTicks(8199),
+                            CreatedAt = new DateTime(2026, 12, 14, 22, 9, 9, 539, DateTimeKind.Utc).AddTicks(3464),
                             DateMiseAJour = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Local),
                             EstActive = true,
                             IsDeleted = false,
@@ -606,6 +820,53 @@ namespace Finama.Infrastructure.Migrations
                         .HasFilter("[TenantId] IS NOT NULL");
 
                     b.ToTable("Ecritures");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.EvenementDepense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Commentaire")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DepenseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Par")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepenseId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("EvenementsDepense", (string)null);
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.ExerciceComptable", b =>
@@ -1204,6 +1465,73 @@ namespace Finama.Infrastructure.Migrations
                     b.ToTable("PaiementsAbonnement", (string)null);
                 });
 
+            modelBuilder.Entity("Finama.Core.Entities.PaiementDepense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CaisseLibelle")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DatePaiement")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DepenseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EcritureReference")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Montant")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("SaisiParId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SaisiParNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid?>("SessionCaisseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepenseId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("PaiementsDepense", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Core.Entities.ParametresComptables", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1293,6 +1621,37 @@ namespace Finama.Infrastructure.Migrations
                         .HasFilter("[TenantId] IS NOT NULL");
 
                     b.ToTable("ParametresComptables", (string)null);
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.ParametresDepenses", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("SeuilValidation")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasFilter("[TenantId] IS NOT NULL");
+
+                    b.ToTable("ParametresDepenses", (string)null);
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.PaysConfig", b =>
@@ -1567,6 +1926,61 @@ namespace Finama.Infrastructure.Migrations
                     b.ToTable("PiecesComptabilisees", (string)null);
                 });
 
+            modelBuilder.Entity("Finama.Core.Entities.PieceDepense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AjouteParNom")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<byte[]>("Contenu")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DepenseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("NomFichier")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Taille")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TypeMime")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DepenseId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("PiecesDepense", (string)null);
+                });
+
             modelBuilder.Entity("Finama.Core.Entities.ProfilAcces", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1797,11 +2211,17 @@ namespace Finama.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<DateTime?>("EssaiProJusquau")
+                        .HasColumnType("datetime2");
+
                     b.Property<bool>("EstActif")
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
+
+                    b.Property<int>("JoursGrace")
+                        .HasColumnType("int");
 
                     b.Property<string>("LogoDataUrl")
                         .HasColumnType("nvarchar(max)");
@@ -1920,6 +2340,9 @@ namespace Finama.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CompteId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -1987,6 +2410,8 @@ namespace Finama.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CompteId");
+
                     b.HasIndex("TenantId", "Email")
                         .IsUnique()
                         .HasFilter("[TenantId] IS NOT NULL");
@@ -2023,6 +2448,16 @@ namespace Finama.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Utilisateur");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.CategorieDepense", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.ClasseComptable", b =>
@@ -2062,6 +2497,26 @@ namespace Finama.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Pays");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.Depense", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.DepenseRecurrente", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.Devis", b =>
@@ -2131,6 +2586,24 @@ namespace Finama.Infrastructure.Migrations
                     b.Navigation("Tenant");
 
                     b.Navigation("Utilisateur");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.EvenementDepense", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Depense", "Depense")
+                        .WithMany("Evenements")
+                        .HasForeignKey("DepenseId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Depense");
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.ExerciceComptable", b =>
@@ -2271,7 +2744,35 @@ namespace Finama.Infrastructure.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("Finama.Core.Entities.PaiementDepense", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Depense", "Depense")
+                        .WithMany("Paiements")
+                        .HasForeignKey("DepenseId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Depense");
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("Finama.Core.Entities.ParametresComptables", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.ParametresDepenses", b =>
                 {
                     b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
                         .WithMany()
@@ -2287,6 +2788,24 @@ namespace Finama.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.PieceDepense", b =>
+                {
+                    b.HasOne("Finama.Core.Entities.Depense", "Depense")
+                        .WithMany("Pieces")
+                        .HasForeignKey("DepenseId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Finama.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Depense");
 
                     b.Navigation("Tenant");
                 });
@@ -2372,6 +2891,15 @@ namespace Finama.Infrastructure.Migrations
                     b.Navigation("Lignes");
 
                     b.Navigation("SousComptes");
+                });
+
+            modelBuilder.Entity("Finama.Core.Entities.Depense", b =>
+                {
+                    b.Navigation("Evenements");
+
+                    b.Navigation("Paiements");
+
+                    b.Navigation("Pieces");
                 });
 
             modelBuilder.Entity("Finama.Core.Entities.Devis", b =>

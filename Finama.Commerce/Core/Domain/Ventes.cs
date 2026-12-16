@@ -147,13 +147,28 @@ public class ParametresCommerce : TenantEntity
     // ── Reçu de caisse (personnalisation réservée aux abonnés : contrôle dans l'API) ──
     public int RecuLargeurMm { get; set; } = 80;            // 58 ou 80 mm
     public int RecuTailleTexte { get; set; }               // 0 normal, 1 grand, 2 très grand
+    public int RecuTailleLogoMm { get; set; } = 30;        // hauteur du logo : 20, 30, 40 ou 50 mm (0 = ancien réglage → 30)
     [System.ComponentModel.DataAnnotations.MaxLength(300)]
     public string? RecuEntete { get; set; }                // lignes libres sous l'en-tête (NIF, RCCM, e-mail…)
     [System.ComponentModel.DataAnnotations.MaxLength(300)]
     public string? RecuPied { get; set; }                  // message de bas de ticket (null = « Merci de votre visite ! »)
     public bool RecuAfficherQr { get; set; } = true;
+    /// <summary>Lien ouvert par le QR code du ticket (site web, boutique en ligne) ; vide : le QR contient les infos du ticket.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(300)]
+    public string? RecuQrLien { get; set; }
     public bool RecuMentionFacture { get; set; } = true;   // « Ce ticket ne tient pas lieu de facture »
     public bool RecuInfosClient { get; set; } = true;      // adresse, téléphone et NIF du client sous son nom
+
+    // ── e-MECeF (Bénin) : chaque ticket devient une facture normalisée DGI ──
+    public bool EmecefActif { get; set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(20)]
+    public string? EmecefIfu { get; set; }
+    /// <summary>Jeton DGI chiffré (jamais renvoyé au navigateur).</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(4000)]
+    public string? EmecefJetonChiffre { get; set; }
+    public bool EmecefModeTest { get; set; } = true;
+    /// <summary>Entreprise au régime TPS : tous les articles en groupe de taxe E.</summary>
+    public bool EmecefRegimeTps { get; set; }
 }
 
 /// <summary>Numérotation continue des documents (tickets, inventaires), incrémentée atomiquement en SQL.</summary>
@@ -164,4 +179,58 @@ public class SequenceDocument : ITenantEntity
     public string Cle { get; set; } = "";
     public int Annee { get; set; }
     public long DernierNumero { get; set; }
+}
+
+/// <summary>
+/// Argent sorti de la caisse pendant la session (ex. une dépense payée en espèces au fournisseur).
+/// Il est retiré des espèces théoriques à la clôture et apparaît sur le rapport Z.
+/// </summary>
+public class SortieCaisse : TenantEntity
+{
+    public Guid SessionCaisseId { get; set; }
+    public Guid CaisseId { get; set; }
+    public DateTime DateSortie { get; set; } = DateTime.UtcNow;
+    public decimal Montant { get; set; }
+    public string Motif { get; set; } = "";
+    public string Source { get; set; } = "DEPENSE";     // origine : DEPENSE (paiement d'un bon de dépense)
+    public Guid? SourceId { get; set; }                  // ex. Id du paiement de la dépense
+    public string SaisiParNom { get; set; } = "";
+}
+
+/// <summary>
+/// Retour d'articles sur un ticket (une partie ou tout), possible même après la clôture de la caisse.
+/// Le ticket reste tel quel : le retour le complète (stock réintégré, client remboursé ou sa dette diminuée).
+/// </summary>
+public class RetourVente : TenantEntity
+{
+    public Guid VenteId { get; set; }
+    public string Numero { get; set; } = "";              // R-2026-000001
+    public DateTime DateRetour { get; set; }
+    public Guid MagasinId { get; set; }
+    public Guid? ClientId { get; set; }
+    public string Motif { get; set; } = "";
+    /// <summary>Remboursement : Espèces, Carte, Mobile Money, ou Crédit (= dette du client ou du livreur diminuée).</summary>
+    public ModePaiement Mode { get; set; }
+    public decimal TotalHT { get; set; }
+    public decimal TotalTVA { get; set; }
+    public decimal TotalTTC { get; set; }
+    /// <summary>Session de caisse d'où sont sorties les espèces remboursées (null si remboursé hors caisse).</summary>
+    public Guid? SessionCaisseId { get; set; }
+    public Guid SaisiParId { get; set; }
+    public string SaisiParNom { get; set; } = "";
+    public Guid AutoriseParId { get; set; }
+    public List<RetourVenteLigne> Lignes { get; set; } = [];
+}
+
+public class RetourVenteLigne : TenantEntity
+{
+    public Guid RetourVenteId { get; set; }
+    public Guid VenteLigneId { get; set; }
+    public Guid ProduitId { get; set; }
+    public string Libelle { get; set; } = "";
+    public decimal Quantite { get; set; }
+    public decimal PrixUnitaireTTC { get; set; }          // prix payé, remise déduite
+    public decimal MontantHT { get; set; }
+    public decimal MontantTVA { get; set; }
+    public decimal MontantTTC { get; set; }
 }

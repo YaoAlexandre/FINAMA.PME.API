@@ -20,11 +20,10 @@ public static class AccesAbonnement
     public static async Task<bool> EstPayantAsync(this AppDbContext db, ClaimsPrincipal user, CancellationToken ct = default)
     {
         if (!Guid.TryParse(user.FindFirst("tenant_id")?.Value, out var tenantId)) return true;
-        var plan = await db.Tenants.IgnoreQueryFilters().AsNoTracking()
-            .Where(t => t.Id == tenantId)
-            .Select(t => (PlanAbonnement?)t.Plan)
-            .FirstOrDefaultAsync(ct);
-        return plan is not null and not PlanAbonnement.Trial;
+        var maintenant = DateTime.UtcNow;
+        // Formule payante, ou essai dont les fonctions payantes sont ouvertes par le SuperAdmin jusqu'à une date
+        return await db.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(t => t.Id == tenantId && (t.Plan != PlanAbonnement.Trial || t.EssaiProJusquau > maintenant), ct);
     }
 
     public static ObjectResult Refus() => new(new { statut = 403, code = Code, message = Message }) { StatusCode = StatusCodes.Status403Forbidden };

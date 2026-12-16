@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Finama.API.Exports;
+using Finama.API.Localisation;
 using Finama.Commerce.Application.Common;
 using Finama.Commerce.Core.Domain;
 using Finama.Core.Temps;
@@ -29,11 +30,13 @@ public class RecusController : ControllerBase
     private readonly ICommerceDbContext _commerce;
     private readonly AppDbContext _db;
     private readonly byte[] _cle;
+    private readonly Finama.API.Emecef.EmecefService _emecef;
 
-    public RecusController(ICommerceDbContext commerce, AppDbContext db, IOptions<JwtSettings> jwt)
+    public RecusController(ICommerceDbContext commerce, AppDbContext db, IOptions<JwtSettings> jwt, Finama.API.Emecef.EmecefService emecef)
     {
         _commerce = commerce;
         _db = db;
+        _emecef = emecef;
         _cle = Encoding.UTF8.GetBytes("recu:" + jwt.Value.SecretKey);
     }
 
@@ -109,21 +112,30 @@ public class RecusController : ControllerBase
             : null;
         List<string>? detailsClient = null;
         if (reglages?.RecuInfosClient == true && client is not null)
-            detailsClient = new[] { client.Adresse, client.Telephone is { Length: > 0 } tel ? $"Tél : {tel}" : null, client.Nif is { Length: > 0 } nif ? $"NIF : {nif}" : null }
+            detailsClient = new[] { client.Adresse, client.Telephone is { Length: > 0 } tel ? Langue.T("Tél : {0}", tel) : null, client.Nif is { Length: > 0 } nif ? Langue.T("NIF : {0}", nif) : null }
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
+
+        var retoursSrc = horsFiltre ? _commerce.RetoursVente.IgnoreQueryFilters().Where(r => r.TenantId == v.TenantId && !r.IsDeleted) : _commerce.RetoursVente;
+        var retours = await retoursSrc.AsNoTracking().Include(r => r.Lignes).Where(r => r.VenteId == v.Id).OrderBy(r => r.DateRetour).ToListAsync(ct);
 
         var donnees = new RecuPdf.Donnees(
             t?.Nom ?? "", LogoNoirBlanc.Convertir(LogoHelper.Decoder(t?.LogoDataUrl)), t?.Adresse, t?.Telephone, t?.NumeroFiscal,
-            magasin?.Nom ?? "", magasin?.Adresse, magasin?.Telephone, caisse ?? "Caisse",
+            magasin?.Nom ?? "", magasin?.Adresse, magasin?.Telephone, caisse ?? Langue.T("Caisse"),
             v.NumeroTicket, FuseauPays.VersLocal(v.DateVente, t?.PaysIso), client?.Nom, v.Statut == StatutVente.Annulee,
             v.Lignes.Select(l => new RecuPdf.Ligne(l.Libelle, l.Quantite, l.PrixUnitaireTTC, l.RemiseMontant, l.MontantTTC)).ToList(),
             v.Paiements.Select(p => new RecuPdf.Reglement(
-                p.Mode == ModePaiement.Credit && v.LivreurId is not null ? "Payé au livreur" : LibelleMode(p.Mode), p.Montant, p.Reference)).ToList(),
+                p.Mode == ModePaiement.Credit && v.LivreurId is not null ? Langue.T("Payé au livreur") : LibelleMode(p.Mode), p.Montant, p.Reference)).ToList(),
             v.TotalHT, v.TotalTVA, v.TotalRemise, v.TotalTTC, v.RenduMonnaie,
             string.IsNullOrWhiteSpace(t?.Devise) ? "FCFA" : t!.Devise,
             reglages?.RecuEntete, reglages?.RecuPied, reglages?.RecuMentionFacture ?? true,
             detailsClient, payant ? v.Note : null,
-            livreur, v.LieuLivraison, v.FraisLivraison);
+            livreur, v.LieuLivraison, v.FraisLivraison,
+            await _emecef.InfosAsync(v.Id, ct, horsFiltre) is { } e
+                ? new RecuPdf.Mecef(e.Statut == "Normalisee", e.Ifu, e.CodeMecef, e.QrCode, e.Compteurs, e.Nim, e.DateMecef, e.ModeTest)
+                : null,
+            retours.Select(r => new RecuPdf.RetourRecu(r.Numero, FuseauPays.VersLocal(r.DateRetour, t?.PaysIso),
+                r.Lignes.Select(l => new RecuPdf.Ligne(l.Libelle, l.Quantite, l.PrixUnitaireTTC, 0, l.MontantTTC)).ToList(),
+                r.TotalTTC, r.Mode == ModePaiement.Credit ? Langue.T("déduit de la dette") : LibelleMode(r.Mode))).ToList());
 
         return RecuPdf.Generer(donnees);
     }
@@ -134,7 +146,7 @@ public class RecusController : ControllerBase
         return Convert.ToBase64String(hash, 0, 20).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    private static string LibelleMode(ModePaiement m) => m switch
+    private static string LibelleMode(ModePaiement m) => Langue.T(m switch
     {
         ModePaiement.Especes => "Espèces",
         ModePaiement.Carte => "Carte",
@@ -142,5 +154,5 @@ public class RecusController : ControllerBase
         ModePaiement.Credit => "Crédit client",
         ModePaiement.Points => "Points fidélité",
         _ => m.ToString()
-    };
+    });
 }
