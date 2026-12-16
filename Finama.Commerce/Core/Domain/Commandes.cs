@@ -32,6 +32,10 @@ public class Commande : TenantEntity
     public string? LieuLivraison { get; set; }
     public decimal FraisLivraison { get; set; }
 
+    // Date de retrait ou de livraison prévue (null = tout de suite). Une commande pour plus tard ne bloque pas
+    // le stock d'aujourd'hui : elle ne réserve qu'à partir de sa date (production à prévoir d'ici là).
+    public DateTime? DatePrevue { get; set; }
+
     public decimal TotalEstime { get; set; }             // au prix du jour de la commande (le prix de la vente finale fait foi)
 
     public Guid? VenteId { get; set; }

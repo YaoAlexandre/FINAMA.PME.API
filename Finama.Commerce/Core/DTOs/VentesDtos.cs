@@ -14,7 +14,7 @@ public record RapportZLigneDto(ModePaiement Mode, decimal Theorique, decimal? De
 public record RapportZDto(Guid SessionId, string Caisse, Guid CaissierId, DateTime DateOuverture, DateTime? DateCloture, StatutSession Statut,
                           decimal FondDeCaisse, int NbTickets, int NbTicketsAnnules, decimal TotalVentesTTC, decimal TotalRemises,
                           IReadOnlyList<RapportZLigneDto> Lignes, decimal? EcartTotal, bool EcartSignale,
-                          Guid? ValideParId, DateTime? DateValidation, string? Commentaire);
+                          Guid? ValideParId, DateTime? DateValidation, string? Commentaire, decimal SortiesCaisse = 0);
 
 /// <summary>Un superviseur choisi à l'écran + son PIN : le verrouillage après échecs se fait par superviseur.</summary>
 public record AutorisationSuperviseurDto(Guid SuperviseurId, string Pin);
@@ -33,7 +33,12 @@ public record TicketPaiementDto(ModePaiement Mode, decimal Montant, decimal Mont
 public record TicketDto(Guid Id, string NumeroTicket, DateTime DateVente, StatutVente Statut, decimal TotalHT, decimal TotalTVA,
                         decimal TotalRemise, decimal TotalTTC, decimal MontantPaye, decimal RenduMonnaie,
                         IReadOnlyList<TicketLigneDto> Lignes, IReadOnlyList<TicketPaiementDto> Paiements,
-                        string? LivreurNom = null, string? LieuLivraison = null, decimal FraisLivraison = 0);
+                        string? LivreurNom = null, string? LieuLivraison = null, decimal FraisLivraison = 0,
+                        EmecefTicketDto? Emecef = null);
+
+/// <summary>Facture normalisée e-MECeF du ticket (Bénin). Statut : EnAttente, Normalisee ou Erreur.</summary>
+public record EmecefTicketDto(string Statut, string? Ifu, string? CodeMecef, string? QrCode, string? Compteurs, string? Nim,
+                              string? DateMecef, bool ModeTest, string? Erreur);
 
 public record VentesQuery(Guid? SessionCaisseId, DateTime? Du, DateTime? Au, int Page = 1, int PageSize = 50);
 public record VenteListeDto(Guid Id, string NumeroTicket, DateTime DateVente, StatutVente Statut, decimal TotalTTC, int NbArticles);

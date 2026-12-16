@@ -46,6 +46,7 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     public DbSet<Caisse> Caisses => Set<Caisse>();
     public DbSet<SessionCaisse> Sessions => Set<SessionCaisse>();
     public DbSet<ClotureCaisse> Clotures => Set<ClotureCaisse>();
+    public DbSet<SortieCaisse> SortiesCaisse => Set<SortieCaisse>();
     public DbSet<Vente> Ventes => Set<Vente>();
     public DbSet<VenteLigne> VenteLignes => Set<VenteLigne>();
     public DbSet<Paiement> Paiements => Set<Paiement>();
@@ -63,6 +64,9 @@ public class CommerceDbContext : DbContext, ICommerceDbContext
     // ── Commandes clients (stock réservé avant la vente) ──
     public DbSet<Commande> Commandes => Set<Commande>();
     public DbSet<CommandeLigne> CommandeLignes => Set<CommandeLigne>();
+    public DbSet<NormalisationEmecef> NormalisationsEmecef => Set<NormalisationEmecef>();
+    public DbSet<TransfertStructure> TransfertsStructures => Set<TransfertStructure>();
+    public DbSet<RetourVente> RetoursVente => Set<RetourVente>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

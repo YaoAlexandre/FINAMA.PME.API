@@ -43,17 +43,21 @@ public class ImportsCommerceController : ControllerBase
 
     private static readonly Dictionary<string, string[]> ChampsClients = new()
     {
-        ["nom"] = ["Nom & Prénom", "Nom et prénom", "Nom prénom", "Nom prénoms", "Nom", "Client", "Nom du client", "Nom complet", "Prénom et nom", "Clients"],
-        ["telephone"] = ["Téléphone", "Tel", "Tél", "Numéro", "Numéro de téléphone", "N° téléphone", "Contact", "Portable", "Mobile", "Cellulaire", "Téléphones"],
+        ["nom"] = ["Nom & Prénom", "Nom et prénom", "Nom prénom", "Nom prénoms", "Nom", "Client", "Nom du client", "Nom complet", "Prénom et nom", "Clients",
+                  "Nom et prénoms", "Noms et prénoms", "Nom & Prénoms", "Noms", "Nom client", "Nom de la cliente", "Cliente", "Clientes",
+                  "Nom et prénom du client", "Nom et prénoms du client", "Prénoms et nom", "Identité", "Nom du contact"],
+        ["telephone"] = ["Téléphone", "Tel", "Tél", "Numéro", "Numéro de téléphone", "N° téléphone", "Contact", "Portable", "Mobile", "Cellulaire", "Téléphones", "Numéro de tel", "Numéro tel", "N° de téléphone", "Tel client", "Téléphone client", "Contacts", "Numéro client", "Contact client"],
+        ["telephone2"] = ["Téléphone 2", "Tel 2", "Tél 2", "Téléphone2", "Tel2", "Autre téléphone", "Autre numéro", "Deuxième numéro", "2e numéro", "Numéro 2",
+                         "Second numéro", "Contact 2", "Portable 2", "Mobile 2", "Whatsapp", "Numéro WhatsApp", "Fixe", "Téléphone fixe"],
         ["canal"] = ["Canal", "Canal de contact", "Moyen de contact", "Source", "Réseau"],
-        ["adresse"] = ["Adresse", "Adresses", "Quartier", "Localisation", "Lieu", "Commune", "Ville", "Adresse de livraison", "Lieu de livraison"],
+        ["adresse"] = ["Adresse", "Adresses", "Quartier", "Localisation", "Lieu", "Commune", "Ville", "Adresse de livraison", "Lieu de livraison", "Zone", "Zone de livraison", "Lieu d'habitation", "Domicile", "Quartier / Commune", "Commune / Quartier", "Adresse client"],
         ["commentaire"] = ["Commentaire", "Commentaires", "Note", "Notes", "Remarque", "Remarques", "Observation", "Observations"],
         ["email"] = ["E-mail", "Email", "Mail", "Courriel", "Adresse e-mail"],
     };
 
     private static readonly List<ChampImportDto> ColonnesClients =
     [
-        new("nom", "Nom & Prénom", Obligatoire: true), new("telephone", "Téléphone"), new("canal", "Canal"),
+        new("nom", "Nom & Prénom", Obligatoire: true), new("telephone", "Téléphone"), new("telephone2", "Téléphone 2"), new("canal", "Canal"),
         new("adresse", "Adresse"), new("commentaire", "Commentaire"), new("email", "E-mail"),
     ];
 
@@ -62,13 +66,15 @@ public class ImportsCommerceController : ControllerBase
     {
         using var xl = new XLWorkbook();
         var f = xl.AddWorksheet("Clients");
-        string[] entetes = ["Nom & Prénom", "Téléphone", "Canal", "Adresse", "Commentaires", "E-mail"];
-        double[] largeurs = [30, 16, 14, 32, 40, 28];
+        string[] entetes = ["Nom & Prénom", "Téléphone", "Téléphone 2", "Canal", "Adresse", "Commentaires", "E-mail"];
+        double[] largeurs = [30, 16, 16, 14, 32, 40, 28];
         EcrireEntetes(f, entetes, largeurs);
-        f.Column(2).Style.NumberFormat.Format = "@";   // téléphone en texte : le 0 du début est gardé
+        f.Column(2).Style.NumberFormat.Format = "@";   // téléphones en texte : le 0 du début est gardé
+        f.Column(3).Style.NumberFormat.Format = "@";
         f.Cell(1, 1).GetComment().AddText("Obligatoire. Les autres colonnes sont facultatives.");
         f.Cell(1, 2).GetComment().AddText("Gardez le 0 du début, ex. 0709336832 ou +225 07 09 33 68 32.");
-        f.Cell(1, 3).GetComment().AddText("WhatsApp, Appel, SMS, Facebook, Instagram, Boutique…");
+        f.Cell(1, 3).GetComment().AddText("Facultatif : deuxième numéro du client.");
+        f.Cell(1, 4).GetComment().AddText("WhatsApp, Appel, SMS, Facebook, Instagram, Boutique…");
 
         var aide = xl.AddWorksheet("Mode d'emploi");
         aide.Cell(1, 1).Value = "Importer vos clients dans Finama";
@@ -79,7 +85,8 @@ public class ImportsCommerceController : ControllerBase
             "2. Seul « Nom & Prénom » est obligatoire.",
             "3. Dans Finama : Clients → Importer, choisissez ce fichier.",
             "4. Vérifiez les lignes à l'écran : vous pouvez les corriger ou en décocher, puis enregistrez.",
-            "5. Un client déjà enregistré avec le même téléphone est ignoré (pas de doublon).",
+            "5. Un client déjà enregistré avec le même téléphone est ignoré (pas de doublon) ; s'il n'avait pas de 2e numéro, celui du fichier est ajouté.",
+            "6. Deux numéros dans la même case (ex. 0700000001 / 0500000002) : le second va dans « Téléphone 2 ».",
             "",
             "Exemple :",
         ];
@@ -89,9 +96,10 @@ public class ImportsCommerceController : ControllerBase
         aide.Row(ex).Style.Font.SetBold();
         aide.Cell(ex + 1, 1).Value = "Madame Exemple Awa";
         aide.Cell(ex + 1, 2).Value = "0700000001";
-        aide.Cell(ex + 1, 3).Value = "WhatsApp";
-        aide.Cell(ex + 1, 4).Value = "Cocody - Angré";
-        aide.Cell(ex + 1, 5).Value = "Préfère être livrée le soir";
+        aide.Cell(ex + 1, 3).Value = "0500000002";
+        aide.Cell(ex + 1, 4).Value = "WhatsApp";
+        aide.Cell(ex + 1, 5).Value = "Cocody - Angré";
+        aide.Cell(ex + 1, 6).Value = "Préfère être livrée le soir";
         aide.Range(ex + 1, 1, ex + 1, entetes.Length).Style.Font.SetFontColor(XLColor.Gray).Font.SetItalic();
         aide.Column(1).Width = 34;
         for (var c = 2; c <= entetes.Length; c++) aide.Column(c).Width = largeurs[c - 1];
@@ -109,9 +117,10 @@ public class ImportsCommerceController : ControllerBase
         {
             await using var flux = fichier!.OpenReadStream();
             var lecteur = LecteurExcel.Ouvrir(flux, ChampsClients, "nom", "Nom & Prénom");
-            var lignes = LireLignes(lecteur, ChampsClients.Keys);
+            var lignes = LireLignes(lecteur, ChampsClients.Keys, remplirFusions: true);   // nom fusionné sur plusieurs lignes
             if (lignes.Count == 0) return UnprocessableEntity(new { message = "Aucune ligne à importer sous les en-têtes." });
-            return Ok(await AnalyserClientsAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, false, 0, ct));
+            var analyse = await AnalyserClientsAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, false, 0, ct);
+            return Ok(analyse with { Avertissement = lecteur.Avertissement("Nom & Prénom"), Feuilles = lecteur.FeuillesLues.ToList() });
         }
         catch (InvalidDataException ex) { return UnprocessableEntity(new { message = ex.Message }); }
     }
@@ -138,7 +147,7 @@ public class ImportsCommerceController : ControllerBase
         bool confirmer, int nbExclues, CancellationToken ct)
     {
         var clients = lignes.Select(l => new LigneClientImport(l.Ligne, V(l, "nom"), V(l, "telephone"), V(l, "canal"),
-            V(l, "adresse"), V(l, "commentaire"), V(l, "email"))).ToList();
+            V(l, "adresse"), V(l, "commentaire"), V(l, "email"), V(l, "telephone2"))).ToList();
         var resultat = await _clients.ImporterAsync(clients, colonnes, confirmer, ct);
 
         var valeurs = lignes.ToDictionary(l => l.Ligne, l => l.Valeurs);
@@ -230,7 +239,7 @@ public class ImportsCommerceController : ControllerBase
                 return UnprocessableEntity(new { message = "Colonne « Prix de vente » introuvable. Téléchargez le modèle Excel ou renommez l'en-tête de la colonne." });
             var lignes = LireLignes(lecteur, ChampsStock.Keys);
             if (lignes.Count == 0) return UnprocessableEntity(new { message = "Aucune ligne à importer sous les en-têtes." });
-            return await AnalyserStockAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, magasinId, existants, false, 0, ct);
+            return await AnalyserStockAsync(lignes, lecteur.EntetesTrouves.Values.ToList(), fichier.FileName, magasinId, existants, false, 0, ct, lecteur);
         }
         catch (InvalidDataException ex) { return UnprocessableEntity(new { message = ex.Message }); }
     }
@@ -256,7 +265,7 @@ public class ImportsCommerceController : ControllerBase
         string? Categorie, string? Reference, string? CodeBarres, decimal? Seuil);
 
     private async Task<IActionResult> AnalyserStockAsync(List<LigneSaisieImport> saisies, List<string> colonnes, string? nomFichier,
-        Guid? magasinId, string? existants, bool confirmer, int nbExclues, CancellationToken ct)
+        Guid? magasinId, string? existants, bool confirmer, int nbExclues, CancellationToken ct, LecteurExcel? lecteur = null)
     {
         var ajouter = string.Equals(existants, "ajouter", StringComparison.OrdinalIgnoreCase);
 
@@ -445,7 +454,9 @@ public class ImportsCommerceController : ControllerBase
             resultat.Count(r => r.Statut is "ok" or "cree"),
             resultat.Count(r => r.Statut is "existant" or "ajoute" or "ignore"),
             resultat.Count(r => r.Statut == "erreur"),
-            enregistrees, colonnes, resultat, $"Magasin : {magasin.Nom}", ColonnesStock, nomFichier);
+            enregistrees, colonnes, resultat,
+            lecteur?.Avertissement("Désignation") is { } lu ? $"Magasin : {magasin.Nom}. {lu}" : $"Magasin : {magasin.Nom}",
+            ColonnesStock, nomFichier, lecteur?.FeuillesLues.ToList());
 
         if (confirmer)
         {
@@ -467,8 +478,8 @@ public class ImportsCommerceController : ControllerBase
     }
 
     /// <summary>Toutes les clés présentes (null si la colonne manque), textes nettoyés.</summary>
-    private static List<LigneSaisieImport> LireLignes(LecteurExcel lecteur, IEnumerable<string> cles)
-        => lecteur.Lignes().Select(l => new LigneSaisieImport(l.Numero, cles.ToDictionary(c => c, c => l.Texte(c)))).ToList();
+    private static List<LigneSaisieImport> LireLignes(LecteurExcel lecteur, IEnumerable<string> cles, bool remplirFusions = false)
+        => lecteur.Lignes(remplirFusions).Select(l => new LigneSaisieImport(l.Numero, cles.ToDictionary(c => c, c => l.Texte(c)))).ToList();
 
     private static List<LigneSaisieImport> Nettoyer(List<LigneSaisieImport> lignes, IEnumerable<string> cles)
         => lignes.Select(l => new LigneSaisieImport(l.Ligne, cles.ToDictionary(c => c, c =>

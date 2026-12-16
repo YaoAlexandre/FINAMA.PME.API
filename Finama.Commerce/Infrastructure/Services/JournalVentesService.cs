@@ -86,6 +86,12 @@ public class JournalVentesService : IJournalVentesService
             .Where(e => e.NbOperations > 0)
             .ToList();
 
+        // Espèces sorties des caisses (dépenses payées au comptant) : retirées du théorique, comme au rapport Z
+        var detailSorties = await _db.SortiesCaisse.AsNoTracking()
+            .Where(x => idsSessions.Contains(x.SessionCaisseId) && !x.IsDeleted)
+            .OrderBy(x => x.DateSortie).ToListAsync(ct);
+        var sorties = detailSorties.GroupBy(x => x.SessionCaisseId).ToDictionary(g => g.Key, g => g.Sum(x => x.Montant));
+
         // ── Sessions : théorique / déclaré / écart (même calcul que le rapport Z) ──
         var sessionsDto = sessions.Select(s =>
         {
@@ -93,14 +99,16 @@ public class JournalVentesService : IJournalVentesService
             var lignes = ModesPhysiques.Select(mode =>
             {
                 var theorique = paiementsSessions.Where(p => p.SessionCaisseId == s.Id && p.Mode == mode).Sum(p => p.Montant)
-                                + (mode == ModePaiement.Especes ? s.FondDeCaisse : 0);
+                                + (mode == ModePaiement.Especes ? s.FondDeCaisse - sorties.GetValueOrDefault(s.Id) : 0);
                 var decl = cloture?.Lignes.FirstOrDefault(l => l.Mode == mode);
                 return new ClotureLigneJourDto(mode, theorique, decl?.MontantDeclare, decl is null ? null : decl.MontantDeclare - theorique);
             }).ToList();
 
             return new SessionJourDto(
                 s.Id, caisses.GetValueOrDefault(s.CaisseId, "Caisse"), s.DateOuverture, s.DateCloture, s.FondDeCaisse,
-                s.Statut == StatutSession.Cloturee, lignes, cloture?.EcartTotal, cloture?.Commentaire);
+                s.Statut == StatutSession.Cloturee, lignes, cloture?.EcartTotal, cloture?.Commentaire, sorties.GetValueOrDefault(s.Id),
+                detailSorties.Where(x => x.SessionCaisseId == s.Id)
+                    .Select(x => new SortieCaisseJourDto(x.DateSortie, x.Motif, x.Montant, x.SaisiParNom)).ToList());
         }).ToList();
 
         // ── Tickets ──
@@ -147,12 +155,26 @@ public class JournalVentesService : IJournalVentesService
         var coutTotal = articles.Sum(a => a.Cout);
         var totalHT = validees.Sum(v => v.TotalHT);
 
+        // ── Retours d'articles faits ce jour (le ticket peut être plus ancien) ──
+        var retours = await (from r in _db.RetoursVente.AsNoTracking().Include(x => x.Lignes)
+                             join v in _db.Ventes on r.VenteId equals v.Id
+                             where r.MagasinId == magasin.Id && r.DateRetour >= debut && r.DateRetour < fin
+                             orderby r.DateRetour
+                             select new { r, v.NumeroTicket }).ToListAsync(ct);
+        var idsClientsRetour = retours.Where(x => x.r.ClientId.HasValue).Select(x => x.r.ClientId!.Value).Except(clients.Keys).ToList();
+        var nomsRetour = await _db.Clients.AsNoTracking().Where(c => idsClientsRetour.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Nom, ct);
+        var retoursDto = retours.Select(x => new RetourJourDto(
+            x.r.VenteId, x.r.Numero, x.NumeroTicket, x.r.DateRetour,
+            x.r.ClientId is { } rc ? (clients.TryGetValue(rc, out var c1) ? c1.Nom : nomsRetour.GetValueOrDefault(rc)) : null,
+            x.r.TotalTTC, x.r.Mode, x.r.Motif, x.r.SaisiParNom,
+            x.r.Lignes.Select(l => new TicketLigneJourDto(l.Libelle, l.Quantite, l.PrixUnitaireTTC, 0, l.MontantTTC)).ToList())).ToList();
+
         return new JournalJourDto(
             date, magasin.Id, magasin.Nom,
             validees.Count, ventes.Count - validees.Count,
             validees.Sum(v => v.TotalTTC), totalHT, validees.Sum(v => v.TotalTVA), validees.Sum(v => v.TotalRemise),
             coutTotal, Math.Round(totalHT - coutTotal, 2),
-            encaissements, sessionsDto, tickets, articles, credits);
+            encaissements, sessionsDto, tickets, articles, credits, retoursDto);
     }
 
     private async Task<Magasin> ResoudreMagasinAsync(Guid? magasinId, CancellationToken ct)

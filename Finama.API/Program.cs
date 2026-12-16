@@ -92,8 +92,17 @@ builder.Services.Configure<PushOptions>(builder.Configuration.GetSection("Push")
 builder.Services.AddScoped<IPushService, PushService>();
 builder.Services.AddHostedService<AlertesPushService>();
 builder.Services.AddFinamaCommerce(builder.Configuration);
+
+// e-MECeF (Bénin) : facture normalisée DGI des tickets de caisse
+builder.Services.AddHttpClient(Finama.API.Emecef.EmecefClient.NomClientHttp, c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<Finama.API.Emecef.EmecefClient>();
+builder.Services.AddScoped<Finama.API.Emecef.EmecefService>();
+builder.Services.AddScoped<Finama.API.Groupe.TableauBordGroupeService>();
+builder.Services.AddScoped<Finama.API.Groupe.GroupeService>();
+builder.Services.AddScoped<Finama.API.Groupe.TransfertsStructuresService>();
 builder.Services.AddHostedService<AlertesPlateformeService>();
 builder.Services.AddHostedService<RappelsAbonnementService>();
+builder.Services.AddHostedService<DepensesRecurrentesService>();
 builder.Services.AddScoped<IActiviteClientsService, ActiviteClientsService>();
 builder.Services.AddScoped<IEtatsFinanciersService, EtatsFinanciersService>();
 builder.Services.AddScoped<IImmobilisationsService, ImmobilisationsService>();
@@ -102,6 +111,7 @@ builder.Services.AddScoped<IRapprochementService, RapprochementService>();
 builder.Services.AddScoped<ITvaService, TvaService>();
 builder.Services.AddScoped<IAutorisationRemiseService, AutorisationRemiseService>();
 builder.Services.AddScoped<ILiaisonComptableService, LiaisonComptableService>();
+builder.Services.AddScoped<IDepensesService, DepensesService>();
 builder.Services.AddScoped<IValidator<CreerEcritureRequest>, CreerEcritureValidator>();
 
 // ─── Authentification JWT ─────────────────────────────────────────────────────
@@ -230,6 +240,7 @@ if (!app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PushO
 
 // ─── Pipeline HTTP ────────────────────────────────────────────────────────────
 app.UseForwardedHeaders();
+app.UseLangue();            // fr (défaut) ou en : messages JSON traduits à la sortie
 app.UseExceptionHandling();
 
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))

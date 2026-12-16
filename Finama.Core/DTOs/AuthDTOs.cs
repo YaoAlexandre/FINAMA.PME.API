@@ -65,3 +65,11 @@ public class AuthResult
     public static AuthResult Failure(string message)
         => new() { IsSuccess = false, Message = message };
 }
+// ─── Plusieurs structures (entreprises) pour une même personne ───
+/// <summary>Une structure accessible avec le compte connecté. EstCourante : celle de la session actuelle.</summary>
+public record StructureDto(Guid TenantId, string Nom, string Pays, string Role, bool EstCourante, bool EstActive, DateTime? AbonnementExpireAt);
+public record ChangerStructureRequest(Guid TenantId);
+public record CreerStructureRequest(string NomEntreprise, Guid PaysId);
+/// <summary>Personne d'une autre structure du gérant, à qui il peut donner accès à la structure actuelle.</summary>
+public record PersonneStructuresDto(Guid UtilisateurId, string Nom, string Email, string Structures, string Role);
+public record DonnerAccesStructureRequest(Guid UtilisateurId, string Role);

@@ -126,6 +126,56 @@ public class AuthController : ControllerBase
         return result.IsSuccess ? Ok(result) : BadRequest(result);
     }
 
+    // ─── Plusieurs structures (entreprises) avec le même compte ───
+
+    /// <summary>Structures accessibles avec ce compte (menu « Changer de structure »).</summary>
+    [HttpGet("structures")]
+    [Authorize]
+    [DisableRateLimiting]   // simple lecture : ouvrir le menu ne consomme pas le quota des connexions
+    public async Task<IActionResult> Structures()
+    {
+        if (!Guid.TryParse(ObtenirUtilisateurId(), out var userId)) return Unauthorized();
+        return Ok(await _authService.StructuresAsync(userId));
+    }
+
+    /// <summary>Passe dans une autre structure : nouvelle session (jetons) pour cette entreprise.</summary>
+    [HttpPost("changer-structure")]
+    [Authorize]
+    public async Task<IActionResult> ChangerStructure([FromBody] ChangerStructureRequest request)
+    {
+        if (!Guid.TryParse(ObtenirUtilisateurId(), out var userId)) return Unauthorized();
+        return Ok(await _authService.ChangerStructureAsync(userId, request.TenantId));
+    }
+
+    /// <summary>Le gérant crée une nouvelle structure ; la session bascule dessus.</summary>
+    [HttpPost("structures")]
+    [Authorize(Policy = Policies.AdminTenant)]
+    public async Task<IActionResult> CreerStructure([FromBody] CreerStructureRequest request)
+    {
+        if (!Guid.TryParse(ObtenirUtilisateurId(), out var userId)) return Unauthorized();
+        return Ok(await _authService.CreerStructureAsync(userId, request));
+    }
+
+    /// <summary>Personnes de mes autres structures, à qui je peux donner accès à la structure actuelle.</summary>
+    [HttpGet("structures/personnes")]
+    [Authorize(Policy = Policies.AdminTenant)]
+    [DisableRateLimiting]
+    public async Task<IActionResult> PersonnesAutresStructures()
+    {
+        if (!Guid.TryParse(ObtenirUtilisateurId(), out var userId)) return Unauthorized();
+        return Ok(await _authService.PersonnesAutresStructuresAsync(userId));
+    }
+
+    /// <summary>Donne à une personne d'une autre de mes structures l'accès à la structure actuelle.</summary>
+    [HttpPost("structures/acces")]
+    [Authorize(Policy = Policies.AdminTenant)]
+    public async Task<IActionResult> DonnerAccesStructure([FromBody] DonnerAccesStructureRequest request)
+    {
+        if (!Guid.TryParse(ObtenirUtilisateurId(), out var userId)) return Unauthorized();
+        await _authService.DonnerAccesStructureAsync(userId, request);
+        return Ok(new { message = "Accès donné : la personne voit maintenant cette structure dans « Mes structures »." });
+    }
+
     private string? ObtenirUtilisateurId()
         => User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
 }

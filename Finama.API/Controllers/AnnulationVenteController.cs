@@ -27,12 +27,14 @@ public class AnnulationVenteController : ControllerBase
     private readonly IPosService _pos;
     private readonly AppDbContext _db;
     private readonly IPermissionsService _permissions;
+    private readonly Finama.API.Emecef.EmecefService _emecef;
 
-    public AnnulationVenteController(IPosService pos, AppDbContext db, IPermissionsService permissions)
+    public AnnulationVenteController(IPosService pos, AppDbContext db, IPermissionsService permissions, Finama.API.Emecef.EmecefService emecef)
     {
         _pos = pos;
         _db = db;
         _permissions = permissions;
+        _emecef = emecef;
     }
 
     /// <summary>Tickets de la session de caisse (pour choisir celui à annuler ou à réimprimer).</summary>
@@ -71,6 +73,9 @@ public class AnnulationVenteController : ControllerBase
             autoriseParId = gerant.Id;
         }
 
-        return Ok(await _pos.AnnulerVenteAsync(venteId, request.Motif, autoriseParId, ct));
+        var resultat = await _pos.AnnulerVenteAsync(venteId, request.Motif, autoriseParId, ct);
+        // e-MECeF (Bénin) : facture d'avoir pour un ticket déjà normalisé
+        await _emecef.AvoirVenteAsync(venteId, CancellationToken.None);
+        return Ok(resultat);
     }
 }

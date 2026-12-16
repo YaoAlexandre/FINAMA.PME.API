@@ -12,6 +12,7 @@ namespace Finama.API.Services;
 ///  • abonnement qui expire dans 7 jours ou moins    → relance avant blocage    (1 fois par échéance)
 ///  • abonnement expiré (depuis moins de 3 jours)    → contacter le client      (1 fois par échéance)
 ///  • rafale d'erreurs serveur (≥ 5 en 15 minutes)   → intervenir               (au plus 1 fois par heure, jour et nuit)
+///  • e-mails qui échouent (clé Resend refusée…)    → corriger la clé          (au plus 1 fois par heure, jour et nuit)
 /// Les alertes commerciales sont envoyées de 7 h à 21 h (heure de Lomé) ; elles attendent le matin sinon.
 /// </summary>
 public class AlertesPlateformeService : BackgroundService
@@ -63,6 +64,13 @@ public class AlertesPlateformeService : BackgroundService
             await EnvoyerUneFoisAsync(db, push, destinataires, $"erreurs:{maintenant:yyyy-MM-dd-HH}",
                 new MessagePush($"⚠️ {nbErreurs} erreurs serveur en 15 min",
                     $"Route la plus touchée : {chemin}. Consultez les journaux de l'API.", "/superadmin/tenants", "erreurs-serveur"), ct);
+
+        // ── E-mails qui ne partent plus (24 h/24) : sans e-mail, plus de code de connexion ──
+        var (nbEchecsEmail, raisonEmail) = SuiviEmails.Depuis(maintenant.AddMinutes(-15));
+        if (nbEchecsEmail > 0)
+            await EnvoyerUneFoisAsync(db, push, destinataires, $"emails:{maintenant:yyyy-MM-dd-HH}",
+                new MessagePush($"📧 E-mails bloqués : {nbEchecsEmail} échec(s) en 15 min",
+                    $"{raisonEmail} Les clients ne reçoivent plus leur code de connexion.", "/superadmin/tenants", "emails-bloques"), ct);
 
         if (maintenant.Hour is < 7 or >= 21) return;   // le commercial attend le matin
 

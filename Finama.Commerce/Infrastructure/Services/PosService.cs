@@ -266,6 +266,9 @@ public class PosService : IPosService
                     throw new BusinessRuleException("Quantité invalide.");
                 if (!produits.TryGetValue(l.ProduitId, out var produit) || !produit.EstActif)
                     throw new NotFoundException($"Produit {l.ProduitId} introuvable ou inactif.");
+                // Matière première / emballage : jamais vendu en caisse (une vente hors connexion déjà faite est gardée)
+                if (produit.HorsCaisse && !horsLigne)
+                    throw new BusinessRuleException($"« {produit.Libelle} » est marqué « Non vendu en caisse » (matière première, emballage…).");
                 // Quantité décimale autorisée au poids/à la mesure et pour toute unité autre que la pièce (heures, mètres...).
                 if (!produit.EstVenduAuPoids && produit.Unite == UniteMesure.Piece && l.Quantite != decimal.Truncate(l.Quantite))
                     throw new BusinessRuleException($"« {produit.Libelle} » ne se vend qu'à l'unité.");
@@ -606,6 +609,9 @@ public class PosService : IPosService
             if (vente.Statut == StatutVente.Annulee)
                 throw new BusinessRuleException($"Le ticket {vente.NumeroTicket} est déjà annulé.");
 
+            if (await _db.RetoursVente.AnyAsync(r => r.VenteId == vente.Id, ct))
+                throw new BusinessRuleException($"Le ticket {vente.NumeroTicket} a déjà un retour d'articles : faites un retour pour le reste au lieu d'annuler.");
+
             var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Id == vente.SessionCaisseId, ct)
                 ?? throw new NotFoundException("Session de caisse introuvable.");
             if (session.Statut != StatutSession.Ouverte)
@@ -718,12 +724,13 @@ public class PosService : IPosService
 
             var parametres = await _db.ParametresOuDefautAsync(ct);
             var paiements = await PaiementsValidesAsync(session.Id, ct);
+            var sorties = await SortiesAsync(session.Id, ct);
 
             // Le théorique est calculé ICI, jamais reçu du client.
             var lignes = ModesPhysiques.Select(mode =>
             {
                 var theorique = paiements.Where(p => p.Mode == mode).Sum(p => p.Montant)
-                                + (mode == ModePaiement.Especes ? session.FondDeCaisse : 0);
+                                + (mode == ModePaiement.Especes ? session.FondDeCaisse - sorties : 0);
                 var declare = (request.Lignes ?? new()).Where(l => l.Mode == mode).Sum(l => l.MontantDeclare);
 
                 return new ClotureCaisseLigne
@@ -774,6 +781,7 @@ public class PosService : IPosService
         var caisse = await _db.Caisses.FirstOrDefaultAsync(c => c.Id == session.CaisseId, ct);
         var ventes = await _db.Ventes.Where(v => v.SessionCaisseId == sessionId && v.Statut == StatutVente.Validee).ToListAsync(ct);
         var paiements = await PaiementsValidesAsync(sessionId, ct);
+        var sorties = await SortiesAsync(sessionId, ct);
         var cloture = await _db.Clotures.Include(c => c.Lignes).FirstOrDefaultAsync(c => c.SessionCaisseId == sessionId, ct);
 
         var totalTTC = ventes.Sum(v => v.TotalTTC);
@@ -783,7 +791,7 @@ public class PosService : IPosService
         foreach (var mode in ModesPhysiques)
         {
             var theorique = paiements.Where(p => p.Mode == mode).Sum(p => p.Montant)
-                            + (mode == ModePaiement.Especes ? session.FondDeCaisse : 0);
+                            + (mode == ModePaiement.Especes ? session.FondDeCaisse - sorties : 0);
             var decl = cloture?.Lignes.FirstOrDefault(l => l.Mode == mode);
 
             lignes.Add(new RapportZLigneDto(mode, theorique, decl?.MontantDeclare, decl != null ? decl.MontantDeclare - theorique : null));
@@ -792,7 +800,7 @@ public class PosService : IPosService
         return new RapportZDto(
             session.Id, caisse?.Libelle ?? "", session.CaissierId, session.DateOuverture, session.DateCloture, session.Statut,
             session.FondDeCaisse, ventes.Count, 0, totalTTC, totalRemises, lignes,
-            cloture?.EcartTotal, cloture?.EcartSignale ?? false, cloture?.ValideParId, cloture?.DateValidation, cloture?.Commentaire
+            cloture?.EcartTotal, cloture?.EcartSignale ?? false, cloture?.ValideParId, cloture?.DateValidation, cloture?.Commentaire, sorties
         );
     }
 
@@ -815,6 +823,10 @@ WHERE TenantId = {0} AND Cle = {1} AND Annee = {2};";
 
         return $"{prefixe}-{annee}-{resultat.Single():D6}";
     }
+
+    /// <summary>Espèces sorties de la caisse pendant la session (dépenses payées au comptant).</summary>
+    private async Task<decimal> SortiesAsync(Guid sessionId, CancellationToken ct)
+        => await _db.SortiesCaisse.Where(s => s.SessionCaisseId == sessionId && !s.IsDeleted).SumAsync(s => (decimal?)s.Montant, ct) ?? 0;
 
     /// <summary>Paiements des seules ventes validées (les ventes annulées sortent du théorique).</summary>
     private async Task<List<Paiement>> PaiementsValidesAsync(Guid sessionId, CancellationToken ct)

@@ -19,7 +19,12 @@ public record JournalJourDto(
     IReadOnlyList<SessionJourDto> Sessions,
     IReadOnlyList<TicketJourDto> Tickets,
     IReadOnlyList<ArticleVenduDto> Articles,
-    IReadOnlyList<CreditJourDto> Credits);
+    IReadOnlyList<CreditJourDto> Credits,
+    IReadOnlyList<RetourJourDto>? Retours = null);
+
+/// <summary>Retour d'articles fait ce jour-là (sur un ticket du jour ou plus ancien).</summary>
+public record RetourJourDto(Guid VenteId, string Numero, string NumeroTicket, DateTime Date, string? Client, decimal Montant, ModePaiement Mode, string Motif, string SaisiPar,
+    IReadOnlyList<TicketLigneJourDto> Lignes);
 
 public record EncaissementModeDto(ModePaiement Mode, decimal Montant, int NbOperations);
 
@@ -32,7 +37,12 @@ public record SessionJourDto(
     bool EstCloturee,
     IReadOnlyList<ClotureLigneJourDto> Lignes,
     decimal? EcartTotal,
-    string? Commentaire);
+    string? Commentaire,
+    decimal SortiesCaisse = 0,
+    IReadOnlyList<SortieCaisseJourDto>? Sorties = null);
+
+/// <summary>Espèces sorties de la caisse (dépense payée au comptant).</summary>
+public record SortieCaisseJourDto(DateTime Date, string Motif, decimal Montant, string SaisiPar);
 
 public record ClotureLigneJourDto(ModePaiement Mode, decimal Theorique, decimal? Declare, decimal? Ecart);
 
