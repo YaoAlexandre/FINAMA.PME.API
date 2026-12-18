@@ -104,7 +104,7 @@ Vous avez déjà une structure avec ce nom. => You already have a business with 
 Vous n'avez pas accès à cette structure. => You do not have access to this business.
 # ─── Paramètres commerce ───
 Profil d'activité inconnu. => Unknown business profile.
-Taille de texte inconnue. => Unknown text size.
+La taille du texte doit être comprise entre {0} et {1} %. => The text size must be between {0} and {1}%.
 Taille du logo inconnue. => Unknown logo size.
 La largeur du rouleau doit être 58 ou 80 mm. => The roll width must be 58 or 80 mm.
 Le préfixe des tickets doit contenir 1 à 10 lettres ou chiffres. => The receipt prefix must contain 1 to 10 letters or digits.

@@ -193,8 +193,8 @@ public class ParametresCommerceService : IParametresCommerceService
     {
         if (dto.LargeurMm is not (58 or 80))
             throw new BusinessRuleException("La largeur du rouleau doit être 58 ou 80 mm.");
-        if (dto.TailleTexte is < 0 or > 2)
-            throw new BusinessRuleException("Taille de texte inconnue.");
+        if (dto.TailleTexte is not ((>= 0 and <= 2) or (>= TexteMinPct and <= TexteMaxPct)))
+            throw new BusinessRuleException($"La taille du texte doit être comprise entre {TexteMinPct} et {TexteMaxPct} %.");
         if (dto.TailleLogoMm is not (20 or 30 or 40 or 50))
             throw new BusinessRuleException("Taille du logo inconnue.");
 
@@ -209,7 +209,7 @@ public class ParametresCommerceService : IParametresCommerceService
 
         var p = await ChargerOuCreerAsync(ct);
         p.RecuLargeurMm = dto.LargeurMm;
-        p.RecuTailleTexte = dto.TailleTexte;
+        p.RecuTailleTexte = PourcentTexte(dto.TailleTexte);
         p.RecuTailleLogoMm = dto.TailleLogoMm;
         p.RecuEntete = Texte(dto.Entete, "En-tête");
         p.RecuPied = Texte(dto.Pied, "Message de bas de ticket");
@@ -222,8 +222,23 @@ public class ParametresCommerceService : IParametresCommerceService
         return VersRecu(p);
     }
 
+    /// <summary>Taille du texte du reçu, en % de la taille normale.</summary>
+    private const int TexteMinPct = 70, TexteMaxPct = 200;
+
+    /// <summary>
+    /// Ramène la taille du texte en % : les anciens réglages 0, 1 et 2 (normale, grande, très grande)
+    /// deviennent 100, 110 et 130 % ; une valeur hors limites est ramenée dans les limites.
+    /// </summary>
+    private static int PourcentTexte(int valeur) => valeur switch
+    {
+        <= 0 => 100,
+        1 => 110,
+        2 => 130,
+        _ => Math.Clamp(valeur, TexteMinPct, TexteMaxPct)
+    };
+
     private static ParametresRecuDto VersRecu(ParametresCommerce p) => new(
-        p.RecuLargeurMm is 58 ? 58 : 80, Math.Clamp(p.RecuTailleTexte, 0, 2), p.RecuEntete, p.RecuPied,
+        p.RecuLargeurMm is 58 ? 58 : 80, PourcentTexte(p.RecuTailleTexte), p.RecuEntete, p.RecuPied,
         p.RecuAfficherQr, p.RecuMentionFacture, p.RecuInfosClient,
         p.RecuTailleLogoMm is 20 or 30 or 40 or 50 ? p.RecuTailleLogoMm : 30, p.RecuQrLien);
 
