@@ -20,7 +20,16 @@ public record JournalJourDto(
     IReadOnlyList<TicketJourDto> Tickets,
     IReadOnlyList<ArticleVenduDto> Articles,
     IReadOnlyList<CreditJourDto> Credits,
-    IReadOnlyList<RetourJourDto>? Retours = null);
+    IReadOnlyList<RetourJourDto>? Retours = null,
+    IReadOnlyList<OffertJourDto>? Offerts = null);
+
+/// <summary>
+/// Vente offerte (remise de 100 %, total à 0) : le stock sort sans encaissement.
+/// Valeur = prix normal ; Cout = coût d'achat des articles donnés ; noms complétés par l'API.
+/// </summary>
+public record OffertJourDto(Guid VenteId, string NumeroTicket, DateTime Date, string Caisse, string? Client,
+    decimal Valeur, decimal Cout, Guid CaissierId, Guid? ValideParId, IReadOnlyList<TicketLigneJourDto> Lignes,
+    string? Caissier = null, string? ValidePar = null);
 
 /// <summary>Retour d'articles fait ce jour-là (sur un ticket du jour ou plus ancien).</summary>
 public record RetourJourDto(Guid VenteId, string Numero, string NumeroTicket, DateTime Date, string? Client, decimal Montant, ModePaiement Mode, string Motif, string SaisiPar,

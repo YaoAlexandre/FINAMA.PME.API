@@ -138,6 +138,8 @@ public class PosService : IPosService
 
     private async Task<TicketDto> CreerVenteInterneAsync(CreerVenteRequest request, CancellationToken ct, OptionsVente? options)
     {
+        // Vente offerte (remise de 100 %) : aucun paiement à envoyer ; la liste vide est contrôlée après le calcul du total
+        if (request.Paiements is null) request = request with { Paiements = Array.Empty<PaiementRequest>() };
         // Le PIN est vérifié HORS transaction : un PIN faux lève une exception qui annule la transaction de vente,
         // et le compteur d'échecs (verrouillage) serait annulé avec elle. Ici il est enregistré immédiatement.
         // Remise au-delà du seuil : validée par le gérant (vérifié par l'API, comme l'annulation) ou, à défaut, par PIN.
@@ -157,8 +159,6 @@ public class PosService : IPosService
 
             if (request.Lignes == null || !request.Lignes.Any())
                 throw new BusinessRuleException("Le ticket est vide.");
-            if (request.Paiements == null || !request.Paiements.Any())
-                throw new BusinessRuleException("Aucun paiement renseigné.");
 
             var session = await _db.Sessions.FirstOrDefaultAsync(s => s.Id == request.SessionCaisseId, ct)
                 ?? throw new NotFoundException("Session de caisse introuvable.");
@@ -414,6 +414,9 @@ public class PosService : IPosService
             vente.TotalRemise = totalRemise;
 
             // ── Paiements : validés, rendu monnaie calculé côté serveur ──
+            // Total à 0 (article offert) : la vente passe sans paiement, le stock sort quand même
+            if (totalTTC > 0 && request.Paiements.Count == 0)
+                throw new BusinessRuleException("Aucun paiement renseigné.");
             if (request.Paiements.Any(p => p.Montant <= 0))
                 throw new BusinessRuleException("Chaque paiement doit avoir un montant positif.");
 

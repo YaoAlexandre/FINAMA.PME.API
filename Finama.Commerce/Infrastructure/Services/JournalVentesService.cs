@@ -169,12 +169,22 @@ public class JournalVentesService : IJournalVentesService
             x.r.TotalTTC, x.r.Mode, x.r.Motif, x.r.SaisiParNom,
             x.r.Lignes.Select(l => new TicketLigneJourDto(l.Libelle, l.Quantite, l.PrixUnitaireTTC, 0, l.MontantTTC)).ToList())).ToList();
 
+        // ── Ventes offertes (remise de 100 %) : le stock est sorti sans encaissement, à surveiller ──
+        var offerts = validees.Where(v => v.TotalTTC == 0 && v.Lignes.Any())
+            .Select(v => new OffertJourDto(
+                v.Id, v.NumeroTicket, v.DateVente, caisses.GetValueOrDefault(v.CaisseId, ""),
+                v.ClientId is { } oc && clients.TryGetValue(oc, out var co) ? co.Nom : null,
+                v.Lignes.Sum(l => l.PrixUnitaireTTC * l.Quantite), Math.Round(v.Lignes.Sum(l => l.CoutUnitaire * l.Quantite), 2),
+                v.CaissierId, v.RemiseAutoriseeParId,
+                v.Lignes.Select(l => new TicketLigneJourDto(l.Libelle, l.Quantite, l.PrixUnitaireTTC, l.RemiseMontant, l.MontantTTC)).ToList()))
+            .ToList();
+
         return new JournalJourDto(
             date, magasin.Id, magasin.Nom,
             validees.Count, ventes.Count - validees.Count,
             validees.Sum(v => v.TotalTTC), totalHT, validees.Sum(v => v.TotalTVA), validees.Sum(v => v.TotalRemise),
             coutTotal, Math.Round(totalHT - coutTotal, 2),
-            encaissements, sessionsDto, tickets, articles, credits, retoursDto);
+            encaissements, sessionsDto, tickets, articles, credits, retoursDto, offerts);
     }
 
     private async Task<Magasin> ResoudreMagasinAsync(Guid? magasinId, CancellationToken ct)
